@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mermaid Markdown Preview</title>
+<script src="mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #1e1e2e;
+    --panel: #282840;
+    --border: #3a3a55;
+    --text: #cdd6f4;
+    --text-muted: #a6adc8;
+    --accent: #89b4fa;
+    --code-bg: #181825;
+    --table-stripe: #313150;
+    --preview-bg: #f5f5f5;
+    --preview-text: #333;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; font-family: 'Segoe UI', system-ui, sans-serif; }
+
+  body {
+    display:flex; flex-direction:column;
+    background:var(--bg); color:var(--text);
+  }
+
+  /* 工具栏 */
+  .toolbar {
+    display:flex; align-items:center; gap:12px;
+    padding:10px 16px;
+    background:var(--panel);
+    border-bottom:1px solid var(--border);
+  }
+  .toolbar h1 { font-size:18px; font-weight:600; color:var(--accent); }
+  .toolbar .spacer { flex:1; }
+  .toolbar button {
+    padding:6px 16px; border:none; border-radius:6px;
+    background:var(--accent); color:#1e1e2e;
+    font-weight:600; cursor:pointer; font-size:13px;
+  }
+  .toolbar button:hover { opacity:0.85; }
+  .toolbar label { font-size:13px; color:var(--text-muted); cursor:pointer; display:flex;align-items:center; gap:4px; }
+
+  /* 主体双栏 */
+  .main {
+    display:flex; flex:1; overflow:hidden;
+  }
+
+  /* 编辑栏 */
+  .editor-pane {
+    width:50%; display:flex; flex-direction:column;
+    border-right:1px solid var(--border);
+  }
+  .editor-pane .pane-title {
+    padding:8px 16px; font-size:12px; font-weight:600;
+    color:var(--text-muted); text-transform:uppercase;
+    border-bottom:1px solid var(--border);
+    background:var(--code-bg);
+    display:flex; align-items:center; gap:8px;
+  }
+  .editor-pane textarea {
+    flex:1; width:100%;
+    background:var(--code-bg); color:var(--text);
+    border:none; outline:none; resize:none;
+    padding:16px; font-family:'Cascadia Code','Fira Code','Consolas',monospace;
+    font-size:14px; line-height:1.6; tab-size:2;
+  }
+  textarea::placeholder { color:var(--text-muted); opacity:0.5; }
+
+  /* 预览栏 */
+  .preview-pane {
+    width:50%; display:flex; flex-direction:column;
+    background:var(--preview-bg); color:var(--preview-text);
+  }
+  .preview-pane .pane-title {
+    padding:8px 16px; font-size:12px; font-weight:600;
+    color:#888; text-transform:uppercase;
+    border-bottom:1px solid #ddd;
+    background:#fafafa;
+  }
+  .preview-content {
+    flex:1; overflow:auto; padding:24px 32px;
+    line-height:1.75; font-size:15px;
+  }
+
+  /* 渲染样式 */
+  .preview-content h1 { font-size:28px; margin:24px 0 12px; border-bottom:2px solid #e8e8e8; padding-bottom:8px; color:#1a1a2e; }
+  .preview-content h2 { font-size:22px; margin:20px 0 10px; color:#1a1a2e; }
+  .preview-content h3, .preview-content h4, .preview-content h5, .preview-content h6 { color:#333; }
+  .preview-content hr { margin:24px 0; border:none; border-top:2px solid #e0e0e0; }
+  .preview-content blockquote {
+    margin:12px 0; padding:12px 20px;
+    border-left:4px solid var(--accent);
+    background:#f0f4ff; color:#444;
+  }
+  .preview-content pre {
+    margin:12px 0; padding:16px;
+    background:#1e1e2e; color:#cdd6f4;
+    border-radius:8px; overflow:auto; font-size:13px;
+    line-height:1.5;
+  }
+  .preview-content pre:not(.mermaid) { font-family:'Cascadia Code','Fira Code',monospace; }
+  .preview-content code {
+    background:#f0f0f0; padding:2px 6px; border-radius:4px;
+    font-size:0.9em; color:#c7254e;
+  }
+  .preview-content pre code { background:none; padding:0; color:inherit; }
+  .preview-content table {
+    width:100%; border-collapse:collapse; margin:12px 0;
+    font-size:14px;
+  }
+  .preview-content th, .preview-content td {
+    padding:8px 14px; border:1px solid #ddd; text-align:left;
+  }
+  .preview-content th { background:#f0f4ff; font-weight:600; color:#333; }
+  .preview-content tr:nth-child(even) td { background:#fafafa; }
+  .preview-content ul, .preview-content ol { padding-left:24px; margin:8px 0; }
+  .preview-content li { margin:2px 0; }
+  .preview-content p { margin:8px 0; }
+  .preview-content img { max-width:100%; border-radius:8px; }
+  .preview-content a { color:var(--accent); }
+
+  .preview-content pre.mermaid {
+    background:#fff; display:flex; justify-content:center;
+  }
+
+  /* 错误提示 */
+  .error-msg {
+    background:#ffe0e0; color:#c00; padding:12px 16px;
+    border-radius:6px; margin:8px 0; font-size:13px;
+  }
+
+  @media (max-width:768px) {
+    .main { flex-direction:column; }
+    .editor-pane, .preview-pane { width:100%; height:50%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <h1>📊 Mermaid Markdown Preview</h1>
+  <span class="spacer"></span>
+  <label>
+    <input type="checkbox" id="autoRender" checked>
+    实时渲染
+  </label>
+  <button onclick="renderPreview()">立即渲染</button>
+</div>
+
+<div class="main">
+  <div class="editor-pane">
+    <div class="pane-title">
+      <span>📝 编辑</span>
+      <span style="font-weight:400;font-size:11px;" id="lineCount"></span>
+    </div>
+    <textarea id="editor" placeholder="在此粘贴 Markdown...&#10;&#10;支持 Mermaid 图表：flowchart / stateDiagram / sequenceDiagram / erDiagram"># 流程图示例
+
+```mermaid
+flowchart TD
+    A[开始] --> B{是否完成?}
+    B -->|是| C[完成]
+    B -->|否| D[继续处理]
+    D --> B
+```</textarea>
+  </div>
+
+  <div class="preview-pane">
+    <div class="pane-title">👁 预览</div>
+    <div class="preview-content" id="preview">
+      <p style="color:#999;">在左侧输入 Markdown 后将在此实时渲染…</p>
+    </div>
+  </div>
+</div>
+
+<script>
+// 状态指示
+const status = document.createElement('div');
+status.style.cssText = 'position:fixed;top:14px;right:200px;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;z-index:9999;';
+document.body.appendChild(status);
+
+function setStatus(text, color) {
+  status.textContent = text;
+  status.style.background = color;
+  status.style.color = '#fff';
+}
+
+if (typeof mermaid === 'undefined') {
+  setStatus('✗ Mermaid 未加载', '#dc2626');
+  console.error('mermaid.min.js 未加载');
+} else {
+  try {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'default',
+      securityLevel: 'loose',
+      flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis' },
+      sequence: { useMaxWidth: true },
+      er: { useMaxWidth: true },
+    });
+    setStatus('✓ Mermaid 已就绪', '#16a34a');
+  } catch (e) {
+    setStatus('✗ 初始化失败', '#dc2626');
+    console.error('Mermaid 初始化错误:', e);
+  }
+}
+
+let debounceTimer = null;
+const editor = document.getElementById('editor');
+const preview = document.getElementById('preview');
+const lineCount = document.getElementById('lineCount');
+const autoRender = document.getElementById('autoRender');
+
+// 更新行数
+editor.addEventListener('input', () => {
+  const lines = editor.value.split('\n').length;
+  lineCount.textContent = `${lines} 行`;
+  if (autoRender.checked) {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(renderPreview, 300);
+  }
+});
+
+// Ctrl+S 快捷渲染
+editor.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault();
+    renderPreview();
+  }
+});
+
+async function renderPreview() {
+  const md = editor.value;
+  if (!md.trim()) {
+    preview.innerHTML = '<p style="color:#999;">在左侧输入 Markdown 后将在此实时渲染…</p>';
+    return;
+  }
+
+  try {
+    const res = await fetch('/render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: md }),
+    });
+    const data = await res.json();
+    if (data.error) {
+      preview.innerHTML = `<div class="error-msg">⚠ 解析错误：${escapeHtml(data.error)}</div>`;
+      return;
+    }
+    preview.innerHTML = data.html;
+
+    // Mermaid 渲染
+    const mermaidEls = preview.querySelectorAll('pre.mermaid');
+    if (mermaidEls.length === 0) return;
+
+    if (typeof mermaid === 'undefined') {
+      preview.insertAdjacentHTML('beforeend',
+        `<div class="error-msg">⚠ Mermaid 库未加载，无法渲染图表（共 ${mermaidEls.length} 个）</div>`);
+      return;
+    }
+
+    let idx = 0;
+    let failed = 0;
+    for (const el of mermaidEls) {
+      try {
+        const code = el.textContent;
+        const id = `mermaid-${Date.now()}-${idx++}`;
+        const { svg } = await mermaid.render(id, code);
+        el.innerHTML = svg;
+        el.style.background = '#fff';
+        el.style.padding = '16px';
+      } catch (err) {
+        failed++;
+        const msg = err && err.message ? err.message : String(err);
+        el.innerHTML = `<div class="error-msg">⚠ Mermaid 渲染失败 (#${idx}):<br><pre style="white-space:pre-wrap;font-size:11px;">${escapeHtml(msg)}</pre></div>`;
+        el.style.background = '#fff5f5';
+      }
+    }
+
+    if (failed === 0) {
+      setStatus(`✓ 渲染 ${mermaidEls.length} 个图表`, '#16a34a');
+    } else if (failed < mermaidEls.length) {
+      setStatus(`⚠ ${failed}/${mermaidEls.length} 失败`, '#ea580c');
+    } else {
+      setStatus('✗ 全部渲染失败', '#dc2626');
+    }
+  } catch (err) {
+    preview.innerHTML = `<div class="error-msg">⚠ 请求失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// 初始化：显示示例行数并立即渲染
+lineCount.textContent = `${editor.value.split('\n').length} 行`;
+renderPreview();
+</script>
+</body>
+</html>
