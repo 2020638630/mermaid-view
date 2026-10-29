@@ -18,11 +18,16 @@ Markdown 解析器 —— 块级 + 行内解析，输出 HTML。
 - 图片 (![alt](url))
 - 链接 ([text](url))
 
-Mermaid 代码块输出 <code class="language-mermaid">，由前端 Mermaid.js 渲染。
+Mermaid 代码块输出 <pre class="mermaid">，由前端 Mermaid.js 渲染。
+
+扩展功能：
+- extract_mermaid_blocks: 提取文档中所有 mermaid 块，记录起止行号
+- replace_mermaid_block: 按块索引安全替换 mermaid 源码
+- wrap_mmd_as_markdown: 将纯 .mmd 包装为 ```mermaid 块
 """
 
 import re
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 
 class MarkdownParser:
@@ -162,7 +167,7 @@ class MarkdownParser:
         code = '\n'.join(code_lines)
         escaped = code.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
-        if lang.lower() == 'mermaid':
+        if is_probable_mermaid_block(lang, code_lines):
             # Mermaid 代码必须 HTML 转义，否则 <br/> 会被浏览器解析为真实标签
             return f'<pre class="mermaid">\n{escaped}\n</pre>'
         else:
@@ -171,30 +176,24 @@ class MarkdownParser:
 
     def _parse_table(self) -> str:
         """解析 Markdown 表格。"""
-        # 收集表头和分隔行之后的所有行
         if self.pos >= len(self.lines):
             return ''
 
-        # 表头
         header_line = self.lines[self.pos]
         self.pos += 1
-        # 分隔行
         if self.pos < len(self.lines):
             sep_line = self.lines[self.pos]
             self.pos += 1
-            # 解析对齐方式
             aligns = self._parse_table_aligns(sep_line)
         else:
             aligns = []
 
-        # 数据行
         data_rows = []
         while self.pos < len(self.lines) and '|' in self.lines[self.pos]:
             data_rows.append(self.lines[self.pos])
             self.pos += 1
 
         cells = [c.strip() for c in header_line.strip().split('|')]
-        # 去掉首尾可能为空的元素
         if cells and cells[0] == '':
             cells = cells[1:]
         if cells and cells[-1] == '':
@@ -225,7 +224,6 @@ class MarkdownParser:
     def _parse_table_aligns(sep_line: str) -> List[str]:
         """从分隔行提取对齐方式。"""
         cells = [c.strip() for c in sep_line.strip().split('|')]
-        # 去掉首尾可能为空的伪元素（与表头解析保持一致）
         if cells and cells[0] == '':
             cells = cells[1:]
         if cells and cells[-1] == '':
@@ -244,7 +242,6 @@ class MarkdownParser:
     def _parse_list(self) -> str:
         """解析无序列表（支持嵌套）。"""
         items: List[Tuple[int, str]] = []
-        start = self.pos
 
         while self.pos < len(self.lines):
             line = self.lines[self.pos]
@@ -264,24 +261,20 @@ class MarkdownParser:
             return ''
 
         html = ''
-        stack: List[int] = []  # 缩进栈
+        stack: List[int] = []
 
         for idx, (indent, content) in enumerate(items):
-            # 新层级比栈顶深 → 开新的 <ul>
             while not stack or indent > stack[-1]:
                 stack.append(indent)
                 html += '\n<ul>'
 
-            # 新层级比栈顶浅 → 关闭若干层
             while stack and indent < stack[-1]:
                 stack.pop()
                 html += '\n</ul>'
 
-            # 同级继续
             inline = self.parse_inline(content)
             html += f'\n<li>{inline}</li>'
 
-        # 关闭剩余的 <ul>
         while stack:
             stack.pop()
             html += '\n</ul>'
@@ -292,7 +285,126 @@ class MarkdownParser:
         return f'<p>{self.parse_inline(line)}</p>'
 
 
+MERMAID_LANG_VARIANTS = {
+    'mermaid', 'mmd', 'mernaid', 'mermiad', 'meramid', 'memaid', 'mermaild', 'mermaid-js'
+}
+
+# 单一事实来源：无语言标记代码块的内容探测直接复用 lint 引擎的类型清单，
+# 避免 architecture-beta / quadrantchart 等新类型在两处清单间发生漂移遗漏
+# （mermaid_lint 对本模块为函数内惰性导入，此处顶层导入不会构成循环依赖）
+from mermaid_lint import MERMAID_DIAGRAM_TYPES as KNOWN_DIAGRAM_PREFIXES
+
+
 def md_to_html(md_text: str) -> str:
     """便捷函数：Markdown 转 HTML。"""
     parser = MarkdownParser()
     return parser.parse(md_text)
+
+
+def is_probable_mermaid_block(lang: str, code_lines: list[str]) -> bool:
+    """智能判定一个代码块是否属于 Mermaid 图表（支持拼写笔误与内容特征探测）。"""
+    norm_lang = lang.strip().lower()
+    if norm_lang in MERMAID_LANG_VARIANTS or norm_lang.startswith('mermaid'):
+        return True
+
+    # 内容首行探测
+    for line in code_lines:
+        s = line.strip().lower()
+        if s and not s.startswith('%%'):
+            first_word = s.split()[0].rstrip(':')
+            if first_word in KNOWN_DIAGRAM_PREFIXES:
+                return True
+            break
+    return False
+
+
+def extract_mermaid_blocks(md_text: str) -> List[Dict]:
+    """
+    提取 Markdown 中所有 ```mermaid 代码块，统一行号与位置索引。
+
+    返回格式：
+    [
+        {
+            'index': 0,
+            'start_line': 3,     # 1-based, 对应 ```mermaid 所在行
+            'end_line': 7,       # 1-based, 对应闭合 ``` 所在行
+            'code_start_line': 4,# 1-based, 对应代码第1行
+            'code': 'flowchart TD\\n    A --> B',
+            'fence': '```mermaid'
+        }, ...
+    ]
+    """
+    lines = md_text.splitlines()
+    blocks = []
+    i = 0
+    total = len(lines)
+
+    while i < total:
+        line = lines[i]
+        stripped = line.strip()
+        if stripped.startswith('```'):
+            lang = stripped[3:].strip()
+            # 预读内部代码行判断是否属于 mermaid
+            peek_j = i + 1
+            peek_lines = []
+            while peek_j < total and not lines[peek_j].strip().startswith('```'):
+                peek_lines.append(lines[peek_j])
+                peek_j += 1
+
+            if is_probable_mermaid_block(lang, peek_lines):
+                start_line = i + 1  # 1-based
+                code_start_line = i + 2
+                code_lines = []
+                i += 1
+                while i < total:
+                    cur = lines[i]
+                    if cur.strip().startswith('```'):
+                        end_line = i + 1
+                        blocks.append({
+                            'index': len(blocks),
+                            'start_line': start_line,
+                            'end_line': end_line,
+                            'code_start_line': code_start_line,
+                            'code': '\n'.join(code_lines),
+                            'fence': stripped,
+                            'lang': lang,
+                        })
+                        break
+                    code_lines.append(cur)
+                    i += 1
+        i += 1
+
+    return blocks
+
+
+def replace_mermaid_block(md_text: str, block_index: int, new_code: str) -> str:
+    """
+    安全替换第 block_index 个 ```mermaid 块的内部代码。
+    若 block_index 越界，抛出 IndexError。
+    """
+    blocks = extract_mermaid_blocks(md_text)
+    if block_index < 0 or block_index >= len(blocks):
+        raise IndexError(f'Mermaid 块索引 {block_index} 越界 (共 {len(blocks)} 个)')
+
+    target = blocks[block_index]
+    lines = md_text.splitlines()
+
+    # target.start_line - 1 对应 ```mermaid 行
+    # target.end_line - 1 对应闭合 ``` 行
+    prefix_lines = lines[:target['start_line']]  # 包含 ```mermaid
+    suffix_lines = lines[target['end_line'] - 1:]  # 包含闭合 ```
+
+    new_code_lines = new_code.strip('\r\n').splitlines()
+
+    combined = prefix_lines + new_code_lines + suffix_lines
+    has_trailing_newline = md_text.endswith('\n') or md_text.endswith('\r\n')
+    result = '\n'.join(combined)
+    if has_trailing_newline:
+        result += '\n'
+    return result
+
+
+def wrap_mmd_as_markdown(mmd_code: str) -> str:
+    """将纯 .mmd 源码包裹为标准的 Markdown ```mermaid 格式。"""
+    clean = mmd_code.strip()
+    return f"```mermaid\n{clean}\n```\n"
