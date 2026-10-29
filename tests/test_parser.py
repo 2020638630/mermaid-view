@@ -1,0 +1,66 @@
+"""
+md_parser 单元测试：测试 Markdown 解析、HTML 输出、Mermaid 块提取与替换。
+"""
+
+import unittest
+from md_parser import (
+    extract_mermaid_blocks,
+    md_to_html,
+    replace_mermaid_block,
+    wrap_mmd_as_markdown,
+)
+
+
+class TestMarkdownParser(unittest.TestCase):
+    def test_basic_heading_and_paragraph(self):
+        md = "# 标题一\n\n这是一段测试文字。"
+        html = md_to_html(md)
+        self.assertIn("<h1>标题一</h1>", html)
+        self.assertIn("<p>这是一段测试文字。</p>", html)
+
+    def test_mermaid_block_escaped(self):
+        md = "```mermaid\nflowchart TD\n    A[\"Hello<br/>World\"] --> B\n```"
+        html = md_to_html(md)
+        self.assertIn('<pre class="mermaid">', html)
+        # 验证 <br/> 被转义，防止被浏览器误解析
+        self.assertIn('&lt;br/&gt;', html)
+
+    def test_extract_mermaid_blocks(self):
+        md = """# 文档
+
+```mermaid
+flowchart TD
+    A --> B
+```
+
+正文中间段落。
+
+```mermaid
+sequenceDiagram
+    Alice->>Bob: Hello
+```
+"""
+        blocks = extract_mermaid_blocks(md)
+        self.assertEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]['index'], 0)
+        self.assertIn('flowchart TD', blocks[0]['code'])
+        self.assertEqual(blocks[1]['index'], 1)
+        self.assertIn('sequenceDiagram', blocks[1]['code'])
+
+    def test_replace_mermaid_block(self):
+        md = "# 标题\n\n```mermaid\nflowchart TD\n    A --> B\n```\n\n结尾段落。"
+        new_code = "flowchart LR\n    X --> Y"
+        new_md = replace_mermaid_block(md, 0, new_code)
+        self.assertIn("flowchart LR", new_md)
+        self.assertNotIn("A --> B", new_md)
+        self.assertIn("结尾段落。", new_md)
+
+    def test_wrap_mmd(self):
+        mmd = "graph TD\n    A --> B"
+        wrapped = wrap_mmd_as_markdown(mmd)
+        self.assertTrue(wrapped.startswith("```mermaid\n"))
+        self.assertTrue(wrapped.strip().endswith("```"))
+
+
+if __name__ == '__main__':
+    unittest.main()
