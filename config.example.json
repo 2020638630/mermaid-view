@@ -1,0 +1,20 @@
+{
+  "ai": {
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "api_key": "",
+    "model": "glm-4.6",
+    "temperature": 0.3,
+    "timeout_s": 60,
+    "proxy": ""
+  },
+  "file": {
+    "allowed_roots": [
+      "D:/PythonProject/mermaid-view"
+    ]
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765
+  },
+  "recent": []
+}
