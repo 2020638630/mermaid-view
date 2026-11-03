@@ -27,6 +27,7 @@ MERMAID_DIAGRAM_TYPES = (
     'gitgraph',
     'c4context',
     'mindmap',
+    'fishbone',
     'timeline',
     'quadrantchart',
     'sankey-beta',
@@ -212,6 +213,12 @@ def lint(code: str) -> list[Diagnostic]:
         if stripped.startswith('%%'):
             continue
 
+        # fishbone 为纯文本缩进层级语法（中文标签直接书写，无连线/括号/节点形状）：
+        # 仅保留上方 # 注释检查，跳过结构层全角标点、括号配对、连线与中文 ID 等
+        # Mermaid 专属规则，既不误报也绝不篡改用户的标签文本
+        if diagram_type == 'fishbone':
+            continue
+
         # 屏蔽双引号字符串后再做语法检查
         masked_line, _ = mask_double_quotes(raw_line)
 
@@ -373,6 +380,24 @@ def fix(code: str) -> tuple[str, list[str]]:
         return code, applied
 
     diagram_type, first_meaningful_idx = get_diagram_type(lines)
+
+    if diagram_type == 'fishbone':
+        # fishbone 纯文本缩进语法：仅执行 # 注释替换，其余全角标点/连线/结构修复
+        # 一律不触碰（标签内的中文标点属于用户文案，替换会破坏语义）
+        new_lines = []
+        has_hash = False
+        for l in lines:
+            stripped = l.strip()
+            if stripped.startswith('#') and not stripped.startswith('#!'):
+                indent = l[:len(l) - len(l.lstrip())]
+                rest = stripped.lstrip('#').lstrip()
+                new_lines.append(f'{indent}%% {rest}')
+                has_hash = True
+            else:
+                new_lines.append(l)
+        if has_hash:
+            applied.append('将 # 注释替换为 %%')
+        return '\n'.join(new_lines), applied
 
     # 1. 结构层标点替换与全角引号安全转义
     has_fullwidth = False

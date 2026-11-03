@@ -19,9 +19,21 @@ import json
 import mimetypes
 import os
 import sys
+import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+# Windows 控制台输出 UTF-8 自愈与防乱码/防崩溃保护
+if sys.platform == 'win32':
+    try:
+        if hasattr(sys.stdout, 'reconfigure'):
+            sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        if hasattr(sys.stderr, 'reconfigure'):
+            sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
 
 import config as cfg_module
 from ai_provider import AIProvider, AIProviderError
@@ -29,12 +41,17 @@ from file_service import FileService, FileServiceError
 from md_parser import extract_mermaid_blocks, md_to_html
 from mermaid_lint import fix_markdown, lint_markdown
 
-ROOT = Path(__file__).resolve().parent
-STATIC = ROOT / 'static'
+# 静态资产与用户数据路径（适配 PyInstaller _MEIPASS 冻结环境）
+ROOT = cfg_module.ASSETS_DIR
+STATIC = cfg_module.ASSETS_DIR / 'static'
+USER_DATA_DIR = cfg_module.USER_DATA_DIR
 
 # 全局单例与初始状态
 GLOBAL_CFG = cfg_module.load()
-FILE_SERVICE = FileService(GLOBAL_CFG.get('file', {}).get('allowed_roots') or [str(ROOT)])
+_initial_roots = GLOBAL_CFG.get('file', {}).get('allowed_roots') or [str(ROOT)]
+if str(USER_DATA_DIR) not in _initial_roots:
+    _initial_roots.append(str(USER_DATA_DIR))
+FILE_SERVICE = FileService(_initial_roots)
 CLI_OPEN_FILE: str = ''
 
 
@@ -47,8 +64,12 @@ class MermaidHandler(BaseHTTPRequestHandler):
     """处理静态文件分发与 RESTful API 路由。"""
 
     def log_message(self, format, *args):
-        # 保持控制台日志清晰简短
-        sys.stdout.write(f'[{self.log_date_time_string()}] {args[0]}\n')
+        # 保持控制台日志清晰简短，捕获潜在编码异常
+        try:
+            with open(USER_DATA_DIR / 'server_access.log', 'a', encoding='utf-8') as f:
+                f.write(f'[{self.log_date_time_string()}] {args[0]}\n')
+        except Exception:
+            pass
 
     def _get_cors_origin(self) -> str | None:
         """安全 CORS 控制：仅对 localhost / 127.0.0.1 本地回环来源反射 Origin，杜绝 * 通配符。"""
@@ -65,12 +86,14 @@ class MermaidHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(resp)))
+        self.send_header('Connection', 'close')
         cors_origin = self._get_cors_origin()
         if cors_origin:
             self.send_header('Access-Control-Allow-Origin', cors_origin)
             self.send_header('Vary', 'Origin')
         self.end_headers()
         self.wfile.write(resp)
+        self.close_connection = True
 
     def _read_json_body(self) -> dict:
         content_length = int(self.headers.get('Content-Length', 0))
@@ -328,8 +351,10 @@ class MermaidHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(content)))
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+            self.send_header('Connection', 'close')
             self.end_headers()
             self.wfile.write(content)
+            self.close_connection = True
         except FileNotFoundError:
             self.send_error(404, 'File Not Found')
 
@@ -339,7 +364,28 @@ def parse_args():
     parser.add_argument('file', nargs='?', default=None, help='要直接打开并监视预览的本地 .md 或 .mmd 文件路径')
     parser.add_argument('--port', type=int, default=None, help='指定服务监听端口（默认优先从 config.json 读取，兜底 8765）')
     parser.add_argument('--host', type=str, default=None, help='指定服务监听 IP（默认优先从 config.json 读取，兜底 127.0.0.1）')
+    parser.add_argument('--desktop', action='store_true', help='显式启用原生桌面双窗口模式（默认自动优先启用）')
+    parser.add_argument('--browser', action='store_true', help='强制使用传统浏览器服务模式（跳过原生桌面客户端）')
+    parser.add_argument('--mini', action='store_true', help='以桌面轻量贴边悬浮球模式启动')
+    parser.add_argument('--no-browser', action='store_true', help='仅启动后台 HTTP 服务，不打开任何桌面窗口或浏览器')
     return parser.parse_args()
+
+
+def create_server_with_fallback(host: str, initial_port: int, max_attempts: int = 10) -> tuple[ThreadingHTTPServer, int]:
+    """尝试绑定端口；若被占用则顺延递增探测可用端口，避免直接闪退。"""
+    current_port = initial_port
+    for attempt in range(max_attempts):
+        try:
+            server = ThreadingHTTPServer((host, current_port), MermaidHandler)
+            server.daemon_threads = True
+            return server, current_port
+        except OSError as e:
+            if attempt < max_attempts - 1:
+                print(f'  [提示] 端口 {current_port} 已被占用，正在尝试顺延端口 {current_port + 1}...')
+                current_port += 1
+            else:
+                raise OSError(f'在 {host}:{initial_port}~{current_port} 范围内均未找到可用端口: {e}')
+    raise OSError('未找到可用端口')
 
 
 def main():
@@ -348,12 +394,14 @@ def main():
 
     cfg = cfg_module.load()
     host = args.host or cfg.get('server', {}).get('host', '127.0.0.1')
-    port = args.port or cfg.get('server', {}).get('port', 8765)
+    initial_port = args.port or cfg.get('server', {}).get('port', 8765)
 
-    # 处理允许目录列表：确保包含项目根目录及传入文件所在目录
+    # 处理允许目录列表：确保包含静态资源根、用户数据目录及传入文件所在目录
     roots = cfg.get('file', {}).get('allowed_roots', [])
     if not roots:
         roots = [str(ROOT)]
+    if str(USER_DATA_DIR) not in roots:
+        roots.append(str(USER_DATA_DIR))
 
     if args.file:
         raw_file = Path(args.file).resolve()
@@ -370,19 +418,51 @@ def main():
 
     FILE_SERVICE.set_allowed_roots(roots)
 
-    server = ThreadingHTTPServer((host, port), MermaidHandler)
-    server.daemon_threads = True
-    url_host = 'localhost' if host in ('127.0.0.1', '0.0.0.0') else host
-    print('\n========================================')
-    print('  📊 Mermaid Markdown Preview & AI')
-    print(f'  → http://{url_host}:{port}')
-    print(f'  → 安全白名单目录: {len(FILE_SERVICE.allowed_roots)} 个')
-    print('========================================\n')
+    # 端口占用探测与自愈
+    server, actual_port = create_server_with_fallback(host, initial_port)
+
+    url_host = '127.0.0.1' if host in ('127.0.0.1', '0.0.0.0') else host
+    target_url = f'http://{url_host}:{actual_port}'
+
+    print('\n============================================================')
+    print('  [Mermaid Studio] Markdown 实时预览与智能辅助工作台')
+    print(f'  * 本地访问: {target_url}')
+    if CLI_OPEN_FILE:
+        print(f'  * 关联文件: {CLI_OPEN_FILE}')
+    print(f'  * 安全白名单: {len(FILE_SERVICE.allowed_roots)} 个目录')
+    print('  * 控制台提示: 按 Ctrl+C 即可安全退出服务')
+    print('============================================================\n')
+
+    # 模式调度与原生双窗口协同 (优先尝试原生桌面端，环境不支持或指定 --browser 时自动降级)
+    if not args.browser and not args.no_browser:
+        try:
+            from app_desktop import launch_desktop_app
+            launched = launch_desktop_app(
+                server=server,
+                base_url=target_url,
+                start_in_floating=args.mini,
+            )
+            if launched:
+                return
+        except Exception as e:
+            print(f'  [桌面引擎启动异常] {e}，自动降级为浏览器服务模式')
+
+    # 降级或指定浏览器服务模式：异步自动打开浏览器（除非显式指定 --no-browser）
+    if not args.no_browser:
+        def _open_browser(url: str):
+            try:
+                webbrowser.open(url)
+            except Exception as e:
+                print(f'  [提示] 自动唤起浏览器失败: {e}，请手动访问 {url}')
+
+        timer = threading.Timer(0.8, _open_browser, args=(target_url,))
+        timer.daemon = True
+        timer.start()
 
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print('\n  服务已停止。')
+        print('\n  服务已安全退出。')
         server.server_close()
 
 

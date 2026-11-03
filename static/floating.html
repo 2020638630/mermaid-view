@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mermaid Studio 360° Floating Wheel</title>
+  <link rel="stylesheet" href="floating.css">
+</head>
+<body>
+
+  <div class="wheel-stage" id="wheelStage">
+    <!-- 228px 环形轮盘外圈 (5 放射功能节点) -->
+    <div class="wheel-ring" id="wheelRing">
+      <!-- 228×228 背景装饰 SVG (内外同心圆环 + 5 径向扇区分隔线) -->
+      <svg class="wheel-sectors-svg" viewBox="0 0 228 228" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- 外环内衬同心圆 -->
+        <circle cx="114" cy="114" r="108" stroke="rgba(255, 255, 255, 0.08)" stroke-width="1"/>
+        <!-- 中心内环圆圈 -->
+        <circle cx="114" cy="114" r="36" fill="rgba(255, 255, 255, 0.02)" stroke="rgba(255, 255, 255, 0.14)" stroke-width="1.2" stroke-dasharray="2 3"/>
+        <!-- 5 条精准 72° 径向扇区分隔线 (-54°, 18°, 90°, 162°, 234°) -->
+        <line x1="135.16" y1="84.88" x2="177.48" y2="26.63" stroke="rgba(255, 255, 255, 0.12)" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="148.24" y1="125.12" x2="216.71" y2="147.37" stroke="rgba(255, 255, 255, 0.12)" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="114" y1="150" x2="114" y2="222" stroke="rgba(255, 255, 255, 0.12)" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="79.76" y1="125.12" x2="11.29" y2="147.37" stroke="rgba(255, 255, 255, 0.12)" stroke-width="1.2" stroke-linecap="round"/>
+        <line x1="92.84" y1="84.88" x2="50.52" y2="26.63" stroke="rgba(255, 255, 255, 0.12)" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>
+
+      <!-- 1. 正上方 (-90°): 🖥 打开工作台 -->
+      <button class="wheel-item item-workbench" id="btnWorkbench" title="打开全功能主工作台">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="20" height="14" x="2" y="3" rx="2"/>
+          <line x1="8" y1="21" x2="16" y2="21"/>
+          <line x1="12" y1="17" x2="12" y2="21"/>
+        </svg>
+        <span>工作台</span>
+      </button>
+
+      <!-- 2. 右上方 (-18°): ✨ 新建画板 -->
+      <button class="wheel-item item-new" id="btnNew" title="新建空白流程图画板">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+        <span>新建</span>
+      </button>
+
+      <!-- 3. 右下方 (54°): 📋 剪贴板一键转图 -->
+      <button class="wheel-item item-clip" id="btnClip" title="从剪贴板一键智能转图并渲染">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+          <path d="m9 14 2 2 4-4"/>
+        </svg>
+        <span>转图</span>
+      </button>
+
+      <!-- 4. 左下方 (126°): ⚡ AI 极速生成 -->
+      <button class="wheel-item item-ai" id="btnAi" title="一句话自然语言生成流程图">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        <span>AI 极速</span>
+      </button>
+
+      <!-- 5. 左上方 (198°): 🎨 换肤 -->
+      <button class="wheel-item item-theme" id="btnTheme" title="一键切换 清新流线浅色 / 极夜黑 主题">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
+          <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
+          <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
+          <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.66 1.5-1.37 0-.35-.14-.68-.37-.93-.24-.25-.38-.59-.38-.95 0-.75.62-1.36 1.38-1.36h1.87c3.31 0 6-2.69 6-6 0-4.97-4.48-8.39-10-8.39Z"/>
+        </svg>
+        <span>换肤</span>
+      </button>
+    </div>
+
+    <!-- 52px 中心灵动悬浮控制球 -->
+    <div class="orb-trigger" id="orbTrigger" title="拖拽贴边移动 · 悬停/单击展开 360° 轮盘">
+      <div class="orb-pulse"></div>
+      <svg class="orb-icon" id="orbIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>
+        <path d="M5 3v4"/><path d="M19 17v4"/>
+      </svg>
+    </div>
+
+    <!-- ⚡ AI 极速生成轮盘输入浮层 -->
+    <div class="wheel-ai-overlay hidden" id="aiOverlay">
+      <svg class="wheel-ai-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+      </svg>
+      <input type="text" class="wheel-ai-input" id="aiInput" placeholder="输入一句话需求，按 Enter 唤起生成..." autocomplete="off">
+      <button class="wheel-ai-btn" id="aiSend" title="发送并唤起工作台">
+        <svg style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+      </button>
+      <button class="wheel-ai-btn wheel-ai-close" id="aiClose" title="返回轮盘菜单 (Esc)">
+        <svg style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const stage = document.getElementById('wheelStage');
+      const orbTrigger = document.getElementById('orbTrigger');
+      const wheelRing = document.getElementById('wheelRing');
+
+      const btnWorkbench = document.getElementById('btnWorkbench');
+      const btnNew = document.getElementById('btnNew');
+      const btnClip = document.getElementById('btnClip');
+      const btnAi = document.getElementById('btnAi');
+      const btnTheme = document.getElementById('btnTheme');
+
+      const aiOverlay = document.getElementById('aiOverlay');
+      const aiInput = document.getElementById('aiInput');
+      const aiSend = document.getElementById('aiSend');
+      const aiClose = document.getElementById('aiClose');
+
+      let isExpanded = false;
+      let isDragging = false;
+      let startX = 0, startY = 0;
+      let lastScreenX = 0, lastScreenY = 0;
+      let startTime = 0;
+
+      let shrinkRgnTimer = null;
+      let hoverExpandTimer = null;
+      let hoverCollapseTimer = null;
+
+      // 展开 360° 轮盘：先开放 Win32 248px 区域并内推，再播放 0.28s 弹簧绽放
+      function expandWheel() {
+        clearTimeout(shrinkRgnTimer);
+        clearTimeout(hoverCollapseTimer);
+        clearTimeout(hoverExpandTimer);
+        if (isExpanded) return;
+        isExpanded = true;
+
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.set_floating_expanded(true, true).catch(() => {});
+        }
+        stage.classList.add('expanded');
+      }
+
+      // 收起轮盘：
+      // - 若是拖拽开始 (isDragStart = true)：立即收缩并裁小圆，restore_dock = false，不瞬移跳动！
+      // - 若是强制收起 (force = true，如点击功能项)：立即裁回小圆，杜绝延迟定时器与窗口隐藏竞态
+      // - 若是自然收起 (force = false)：先播放 0.24s CSS 旋转收缩动画，等待 230ms 播完后再裁小圆并平滑归位
+      function collapseWheel(force = false, isDragStart = false) {
+        clearTimeout(hoverExpandTimer);
+        clearTimeout(shrinkRgnTimer);
+        if (!isExpanded) return;
+        if (!force && document.activeElement === aiInput) return;
+
+        isExpanded = false;
+        stage.classList.remove('expanded');
+        hideAiOverlay();
+
+        if (isDragStart) {
+          if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.set_floating_expanded(false, false).catch(() => {});
+          }
+        } else if (force) {
+          if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.set_floating_expanded(false, true).catch(() => {});
+          }
+        } else {
+          shrinkRgnTimer = setTimeout(() => {
+            if (!isExpanded && window.pywebview && window.pywebview.api) {
+              window.pywebview.api.set_floating_expanded(false, true).catch(() => {});
+            }
+          }, 230);
+        }
+      }
+
+      function toggleWheel() {
+        if (isExpanded) {
+          collapseWheel(true, false);
+        } else {
+          expandWheel();
+        }
+      }
+
+      // 悬停自动绽放体验与移出平滑收起
+      orbTrigger.addEventListener('mouseenter', () => {
+        if (isDragging) return;
+        clearTimeout(hoverCollapseTimer);
+        if (!isExpanded) {
+          clearTimeout(hoverExpandTimer);
+          hoverExpandTimer = setTimeout(expandWheel, 120);
+        }
+      });
+
+      stage.addEventListener('mouseenter', () => {
+        clearTimeout(hoverCollapseTimer);
+      });
+
+      stage.addEventListener('mouseleave', () => {
+        if (isDragging) return;
+        clearTimeout(hoverExpandTimer);
+        if (isExpanded && document.activeElement !== aiInput) {
+          clearTimeout(hoverCollapseTimer);
+          hoverCollapseTimer = setTimeout(() => collapseWheel(false, false), 260);
+        }
+      });
+
+      // 点击轮盘外部空白区域立即收起轮盘
+      stage.addEventListener('pointerdown', (e) => {
+        if (e.target === stage && isExpanded) {
+          collapseWheel(true, false);
+        }
+      });
+
+      // 中心小球 Pointer 事件 (拖拽与单击互斥隔离，杜绝 -webkit-app-region: drag)
+      orbTrigger.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        orbTrigger.setPointerCapture(e.pointerId);
+        isDragging = false;
+        startX = e.screenX;
+        startY = e.screenY;
+        lastScreenX = e.screenX;
+        lastScreenY = e.screenY;
+        startTime = Date.now();
+        clearTimeout(hoverExpandTimer);
+        clearTimeout(hoverCollapseTimer);
+      });
+
+      orbTrigger.addEventListener('pointermove', (e) => {
+        if (!orbTrigger.hasPointerCapture(e.pointerId)) return;
+        const totalDist = Math.hypot(e.screenX - startX, e.screenY - startY);
+        if (!isDragging && totalDist >= 4) {
+          isDragging = true;
+          orbTrigger.classList.add('is-dragging');
+          // 拖拽开始：立即裁回中心小圆，禁止瞬移跳变回旧坐标
+          collapseWheel(true, true);
+        }
+        if (isDragging) {
+          const dx = e.screenX - lastScreenX;
+          const dy = e.screenY - lastScreenY;
+          lastScreenX = e.screenX;
+          lastScreenY = e.screenY;
+          if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.move_floating_by(dx, dy).catch(() => {});
+          }
+        }
+      });
+
+      function handlePointerEnd(e) {
+        if (!orbTrigger.hasPointerCapture(e.pointerId)) return;
+        orbTrigger.releasePointerCapture(e.pointerId);
+        orbTrigger.classList.remove('is-dragging');
+
+        if (isDragging) {
+          isDragging = false;
+          // 执行贴边阻尼磁吸
+          if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.snap_to_edge().catch(() => {});
+          }
+        } else {
+          // 单击：耗时短且位移小，切换展开/收起
+          if (Date.now() - startTime < 400) {
+            toggleWheel();
+          }
+        }
+      }
+
+      orbTrigger.addEventListener('pointerup', handlePointerEnd);
+      orbTrigger.addEventListener('pointercancel', handlePointerEnd);
+
+      // AI 极速浮层控制
+      function showAiOverlay() {
+        aiOverlay.classList.remove('hidden');
+        aiInput.value = '';
+        setTimeout(() => aiInput.focus(), 60);
+      }
+
+      function hideAiOverlay() {
+        aiOverlay.classList.add('hidden');
+        aiInput.blur();
+      }
+
+      function submitQuickAi() {
+        const text = aiInput.value.trim();
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.action_quick_ai(text).catch(() => {});
+        }
+        hideAiOverlay();
+        collapseWheel(true, false);
+      }
+
+      btnAi.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showAiOverlay();
+      });
+
+      aiClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        hideAiOverlay();
+      });
+
+      aiSend.addEventListener('click', (e) => {
+        e.stopPropagation();
+        submitQuickAi();
+      });
+
+      aiInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitQuickAi();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          hideAiOverlay();
+        }
+      });
+
+      // 5 大功能节点点击处理
+      btnWorkbench.addEventListener('click', (e) => {
+        e.stopPropagation();
+        collapseWheel(true, false);
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.action_open_workbench().catch(() => {});
+        }
+      });
+
+      btnNew.addEventListener('click', (e) => {
+        e.stopPropagation();
+        collapseWheel(true, false);
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.action_new_canvas().catch(() => {});
+        }
+      });
+
+      btnClip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        collapseWheel(true, false);
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.action_clipboard_to_diagram().catch(() => {});
+        }
+      });
+
+      btnTheme.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.action_toggle_theme().catch(() => {});
+        }
+      });
+
+      // 换肤同步支持
+      function syncFloatingTheme(theme) {
+        if (theme === 'light') {
+          document.body.classList.add('theme-light');
+        } else {
+          document.body.classList.remove('theme-light');
+        }
+      }
+      window.syncFloatingTheme = syncFloatingTheme;
+
+      // 原生通知唤醒入口
+      window.onFloatingShown = function (dockSide, theme) {
+        hideAiOverlay();
+        collapseWheel(true, false);
+        if (theme) syncFloatingTheme(theme);
+      };
+    })();
+  </script>
+</body>
+</html>

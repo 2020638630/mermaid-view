@@ -25,7 +25,12 @@ Thumbs.db
 # Temp files
 Temp_check_*
 Temp_server.log
+*.log
 
 # Local Config (Contains sensitive API keys)
 config.json
+
+# Build tool cache
+.zcode/
+.pytest_cache/
 

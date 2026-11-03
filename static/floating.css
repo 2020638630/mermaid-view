@@ -1,0 +1,420 @@
+/* Mermaid Studio v2.0 - 360° 环形轮盘展开菜单 (Radial Wheel Menu)
+   标杆风格：Linear / Raycast 流线美学与磨砂玻璃质感
+*/
+
+:root {
+  --win-size: 260px;
+  --orb-size: 52px;
+  --wheel-size: 228px;
+  --bg-wheel: #10121d;
+  --border-wheel: rgba(255, 255, 255, 0.16);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --accent-cyan: #38bdf8;
+  --accent-indigo: #6366f1;
+  --accent-purple: #c084fc;
+  --accent-emerald: #34d399;
+  --accent-amber: #fbbf24;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: var(--win-size);
+  height: var(--win-size);
+  overflow: hidden;
+  background: transparent !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: var(--text-primary);
+}
+
+/* 260×260 舞台容器 */
+.wheel-stage {
+  position: relative;
+  width: var(--win-size);
+  height: var(--win-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 52px 中心灵动控制球 */
+/* -------------------------------------------------------------------------- */
+.orb-trigger {
+  position: absolute;
+  left: 104px;
+  top: 104px;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  border-radius: 50%;
+  cursor: grab;
+  background: radial-gradient(circle at 35% 30%, #312b62 0%, #171828 75%, #0d0e17 100%);
+  border: 1.5px solid rgba(165, 180, 252, 0.4);
+  box-shadow:
+    0 4px 18px rgba(0, 0, 0, 0.6),
+    0 0 14px rgba(99, 102, 241, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+  z-index: 20;
+}
+
+.orb-trigger:hover {
+  transform: scale(1.08);
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow:
+    0 6px 22px rgba(0, 0, 0, 0.7),
+    0 0 20px rgba(56, 189, 248, 0.45),
+    inset 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+.orb-trigger.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.12);
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.8),
+    0 0 28px rgba(99, 102, 241, 0.6);
+}
+
+/* 呼吸微光圈 */
+.orb-pulse {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.4) 0%, transparent 70%);
+  animation: orb-breathe 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes orb-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(1.18); opacity: 0.95; }
+}
+
+.orb-icon {
+  width: 26px;
+  height: 26px;
+  color: var(--accent-cyan);
+  filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.6));
+  pointer-events: none;
+  transition: transform 0.22s ease;
+}
+
+.wheel-stage.expanded .orb-icon {
+  transform: rotate(45deg);
+  color: #f43f5e;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 228px 环形轮盘磨砂底盘 */
+/* -------------------------------------------------------------------------- */
+.wheel-ring {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: var(--wheel-size);
+  height: var(--wheel-size);
+  border-radius: 50%;
+  background: var(--bg-wheel);
+  border: 1.5px solid var(--border-wheel);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.25),
+    inset 0 0 28px rgba(99, 102, 241, 0.12);
+  transform: scale(0.24) rotate(-35deg);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+  z-index: 10;
+}
+
+.wheel-stage.expanded .wheel-ring {
+  transform: scale(1) rotate(0deg);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 轮盘装饰同心内环线与刻度质感 */
+.wheel-track {
+  display: none;
+}
+
+/* 228×228 背景装饰 SVG (内外同心圆环 + 5 径向扇区分隔线) */
+.wheel-sectors-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5 个环绕放射功能节点 (R = 76px, 72° 均匀分布) */
+/* -------------------------------------------------------------------------- */
+.wheel-item {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5px;
+  cursor: pointer;
+  outline: none;
+  color: var(--text-primary);
+  transform: translate(-50%, -50%) scale(1);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+  z-index: 12;
+}
+
+.wheel-item svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-secondary);
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.wheel-item span {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  letter-spacing: -0.2px;
+  transition: color 0.18s ease;
+}
+
+.wheel-item:hover {
+  transform: translate(-50%, -50%) scale(1.18);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+.wheel-item:active {
+  transform: translate(-50%, -50%) scale(1.05);
+}
+
+/* 各功能节点定位 (以 228x228 轮盘中心 (114, 114) 为基准，R=76px) */
+
+/* 1. 正上方 (-90°): 🖥 工作台 (114, 38) */
+.item-workbench {
+  left: 114px;
+  top: 38px;
+}
+.item-workbench:hover svg { color: var(--accent-cyan); }
+.item-workbench:hover span { color: #ffffff; }
+
+/* 2. 右上方 (-18°): ✨ 新建 (186px, 91px) */
+.item-new {
+  left: 186px;
+  top: 91px;
+}
+.item-new:hover svg { color: var(--accent-emerald); }
+.item-new:hover span { color: #ffffff; }
+
+/* 3. 右下方 (54°): 📋 转图 (159px, 175px) */
+.item-clip {
+  left: 159px;
+  top: 175px;
+}
+.item-clip:hover svg { color: var(--accent-cyan); }
+.item-clip:hover span { color: #ffffff; }
+
+/* 4. 左下方 (126°): ⚡ AI 极速 (69px, 175px) */
+.item-ai {
+  left: 69px;
+  top: 175px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.18), rgba(99, 102, 241, 0.18));
+  border-color: rgba(168, 85, 247, 0.35);
+}
+.item-ai svg { color: var(--accent-purple); }
+.item-ai:hover {
+  border-color: rgba(192, 132, 252, 0.8);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.4);
+}
+.item-ai:hover svg { color: #ffffff; }
+.item-ai:hover span { color: #ffffff; }
+
+/* 5. 左上方 (198°): 🎨 换肤 (42px, 91px) */
+.item-theme {
+  left: 42px;
+  top: 91px;
+}
+.item-theme:hover svg { color: var(--accent-amber); }
+.item-theme:hover span { color: #ffffff; }
+
+/* -------------------------------------------------------------------------- */
+/* ⚡ AI 极速生成 轮盘浮层 (流线型单行输入) */
+/* -------------------------------------------------------------------------- */
+.wheel-ai-overlay {
+  position: absolute;
+  left: 12px;
+  top: 108px;
+  width: 236px;
+  height: 44px;
+  background: rgba(10, 11, 20, 0.96);
+  border: 1.5px solid rgba(168, 85, 247, 0.65);
+  border-radius: 22px;
+  padding: 0 8px 0 12px;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7), 0 0 20px rgba(168, 85, 247, 0.35);
+  z-index: 30;
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wheel-ai-overlay.hidden {
+  opacity: 0;
+  transform: scale(0.9);
+  pointer-events: none;
+}
+
+.wheel-ai-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--accent-purple);
+  flex-shrink: 0;
+  margin-right: 6px;
+}
+
+.wheel-ai-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 12.5px;
+}
+
+.wheel-ai-input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 11.5px;
+}
+
+.wheel-ai-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wheel-ai-btn:hover {
+  background: rgba(168, 85, 247, 0.35);
+  color: #ffffff;
+}
+
+.wheel-ai-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 清新浅色流线轮盘适配 (Light Theme) */
+/* -------------------------------------------------------------------------- */
+body.theme-light {
+  --bg-wheel: #ffffff;
+  --border-wheel: rgba(15, 23, 42, 0.14);
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --accent-cyan: #0284c7;
+  --accent-indigo: #4f46e5;
+  --accent-purple: #9333ea;
+  --accent-emerald: #059669;
+  --accent-amber: #d97706;
+}
+
+body.theme-light .orb-trigger {
+  background: radial-gradient(circle at 35% 30%, #e0e7ff 0%, #c7d2fe 75%, #a5b4fc 100%);
+  border: 1.5px solid rgba(99, 102, 241, 0.45);
+  box-shadow:
+    0 4px 18px rgba(15, 23, 42, 0.2),
+    0 0 14px rgba(99, 102, 241, 0.25),
+    inset 0 1px 1px rgba(255, 255, 255, 0.8);
+}
+
+body.theme-light .orb-trigger:hover {
+  border-color: #0284c7;
+  box-shadow:
+    0 6px 22px rgba(15, 23, 42, 0.25),
+    0 0 20px rgba(2, 132, 199, 0.35),
+    inset 0 1px 2px #ffffff;
+}
+
+body.theme-light .wheel-ring {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 12px 36px rgba(15, 23, 42, 0.18),
+    inset 0 1px 1px #ffffff,
+    inset 0 0 24px rgba(99, 102, 241, 0.06);
+}
+
+body.theme-light .wheel-sectors-svg circle:first-child {
+  stroke: rgba(15, 23, 42, 0.08);
+}
+
+body.theme-light .wheel-sectors-svg circle:nth-child(2) {
+  fill: rgba(15, 23, 42, 0.02);
+  stroke: rgba(15, 23, 42, 0.12);
+}
+
+body.theme-light .wheel-sectors-svg line {
+  stroke: rgba(15, 23, 42, 0.1) !important;
+}
+
+body.theme-light .wheel-item:hover {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.15);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+
+body.theme-light .wheel-item:hover svg,
+body.theme-light .wheel-item:hover span {
+  color: #0f172a;
+}
+
+body.theme-light .wheel-ai-overlay {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(147, 51, 234, 0.6);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.15);
+}
+
+body.theme-light .wheel-ai-input {
+  color: #0f172a;
+}
+
+body.theme-light .wheel-ai-input::placeholder {
+  color: #94a3b8;
+}
+
+body.theme-light .wheel-ai-close:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}

@@ -3,71 +3,172 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mermaid Markdown 实时预览与智能辅助</title>
+  <meta name="color-scheme" content="dark">
+  <title>Mermaid Studio · Markdown 实时预览与智能辅助</title>
   <link rel="stylesheet" href="style.css">
   <script src="mermaid.min.js"></script>
 </head>
 <body>
 
-  <!-- 顶部工具栏 -->
+  <!-- 顶部工具栏 (Linear / Raycast 现代精致风格) -->
   <header class="toolbar">
-    <h1>📊 Mermaid Studio</h1>
+    <h1>
+      <span class="logo-dot"></span>
+      <span class="logo-title">Mermaid Studio</span>
+    </h1>
 
     <div class="btn-group">
-      <button class="btn" onclick="openBrowseModal(false)" title="浏览并打开本地 Markdown/Mermaid 文件">📁 打开文件</button>
-      <button class="btn" onclick="saveFile()" title="快捷键 Ctrl+S 保存至本地">💾 保存</button>
-      
-      <!-- 最近打开下拉 -->
+      <button class="btn" onclick="openBrowseModal(false)" title="浏览并打开本地 Markdown/Mermaid 文件 (Ctrl+B)">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+        <span>打开文件</span>
+      </button>
+      <button class="btn" onclick="saveFile()" title="快捷键 Ctrl+S 保存至本地">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
+        <span>保存</span>
+      </button>
       <div class="dropdown" id="recentDropdown">
-        <button class="btn" onclick="toggleRecentDropdown()">🕒 历史 ▾</button>
+        <button class="btn" onclick="toggleRecentDropdown()" title="查看最近打开的历史文件">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
+          <span>历史</span>
+          <svg class="ui-icon-xs chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
         <div class="dropdown-menu" id="recentMenu"></div>
+      </div>
+      <div class="dropdown" id="presetDropdown">
+        <button class="btn" onclick="togglePresetDropdown()" title="一键为图表注入 ProcessOn 莫兰迪粉彩等经典设计宏">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.66 1.5-1.37 0-.35-.14-.68-.37-.93-.24-.25-.38-.59-.38-.95 0-.75.62-1.36 1.38-1.36h1.87c3.31 0 6-2.69 6-6 0-4.97-4.48-8.39-10-8.39Z"/></svg>
+          <span>风格预设</span>
+          <svg class="ui-icon-xs chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="dropdown-menu dropdown-menu-wide" id="presetMenu">
+          <div class="dropdown-header">🎨 流程图设计系统预设</div>
+          <button class="dropdown-item preset-item" onclick="applyStylePreset('morandi')">
+            <div class="preset-badge morandi">🌸 莫兰迪粉彩 (ProcessOn 旗舰风)</div>
+            <div class="preset-desc">注入粉色起止、冰川蓝节点、奶黄决策、纯白接口与粉红告警线</div>
+          </button>
+          <button class="dropdown-item preset-item" onclick="applyStylePreset('minimal')">
+            <div class="preset-badge minimal">🪨 极简暗夜黑白 (Linear 风格)</div>
+            <div class="preset-desc">极简灰度渐变、纤细边框与纯黑沉浸感排版</div>
+          </button>
+          <button class="dropdown-item preset-item" onclick="applyStylePreset('ocean')">
+            <div class="preset-badge ocean">🌊 深蓝商务拓扑 (企业云原生风)</div>
+            <div class="preset-desc">深蓝商务主调、天青渐变高亮与云服务架构色谱</div>
+          </button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item" onclick="clearStylePresets()">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            <span>清除文档内的 classDef 样式定义</span>
+          </button>
+        </div>
       </div>
     </div>
 
-    <!-- 当前文件与状态徽标 -->
-    <span class="file-badge" id="fileBadge" title="当前文件状态">📄 未关联本地文件</span>
+    <span class="file-badge" id="fileBadge" title="当前文件状态">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
+      <span class="file-badge-text">未关联本地文件</span>
+    </span>
 
-    <div class="btn-group" style="margin-left: 8px;">
-      <button class="btn btn-ai" onclick="openAiModal()">✨ AI 生成流程图</button>
-      <button class="btn" onclick="requestAutoFix()" title="自动纠正常见全角标点、箭头笔误及中文节点 ID">⚡ 语法修复</button>
-      <button class="btn btn-primary" onclick="triggerRender()">立即渲染</button>
+    <div class="btn-group">
+      <button class="btn btn-ai" onclick="openAiModal()" title="AI 生成流程图 (Ctrl+Alt+A)">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
+        <span>AI 生成</span>
+      </button>
+      <button class="btn btn-fix" onclick="requestAutoFix()" title="自动纠正常见全角标点、箭头笔误及中文节点 ID (Ctrl+Shift+F)">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>语法修复</span>
+      </button>
+      <button class="btn btn-primary" onclick="triggerRender()" title="立即重新渲染 (Ctrl+R)">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+        <span>立即渲染</span>
+      </button>
     </div>
 
     <span class="spacer"></span>
 
-    <label title="外部编辑器修改时自动刷新预览">
-      <input type="checkbox" id="autoWatchCheck" checked> 监视外改
-    </label>
-    <label title="输入时自动延迟 300ms 刷新渲染">
-      <input type="checkbox" id="autoRenderCheck" checked> 实时渲染
-    </label>
+    <!-- 现代平滑 Switch 开关组件 (替代粗糙原生复选框) -->
+    <div class="switches-group">
+      <label class="switch-control" title="外部编辑器修改时自动刷新预览">
+        <span class="switch-track">
+          <input type="checkbox" id="autoWatchCheck" checked>
+          <span class="switch-thumb"></span>
+        </span>
+        <span class="switch-label">监视外改</span>
+      </label>
 
-    <div class="btn-group">
-      <button class="btn" onclick="openSettingsModal()" title="设置 AI API Key、模型与代理">⚙ 设置</button>
-      <span class="status-pill" id="statusPill">...</span>
+      <label class="switch-control" title="输入时自动延迟 300ms 刷新渲染">
+        <span class="switch-track">
+          <input type="checkbox" id="autoRenderCheck" checked>
+          <span class="switch-thumb"></span>
+        </span>
+        <span class="switch-label">实时渲染</span>
+      </label>
+    </div>
+
+    <div class="btn-group util-group">
+      <button class="btn btn-theme-toggle btn-icon-adaptive" id="btnThemeToggle" onclick="toggleAppTheme()" title="切换清新极简流线浅色 / ProcessOn 极夜黑界面主题">
+        <svg class="ui-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <svg class="ui-icon theme-icon-moon" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span id="themeToggleText">浅色</span>
+      </button>
+      <button class="btn btn-icon-adaptive" onclick="openHelpModal()" title="快捷键速查 (?)">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M6 12h.01"/><path d="M18 12h.01"/><path d="M10 16h4"/></svg>
+        <span>快捷键</span>
+      </button>
+      <button class="btn btn-icon-adaptive" onclick="openSettingsModal()" title="设置 Mermaid 主题、AI API Key、模型与代理">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>设置</span>
+      </button>
+    </div>
+
+    <!-- 原生桌面控制胶囊 (桌面模式下激活，浏览器模式自动隐藏) -->
+    <div class="desktop-controls" id="desktopControls">
+      <button class="win-btn win-btn-orb" onclick="minimizeToFloating()" title="收起至贴边悬浮球">
+        <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="6"/><path d="m12 2-2 3h4l-2-3Z"/></svg>
+      </button>
+      <button class="win-btn win-btn-min" onclick="minimizeDesktopWindow()" title="最小化到任务栏">
+        <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button class="win-btn win-btn-max" id="btnToggleMax" onclick="toggleDesktopMaximize()" title="最大化 / 还原">
+        <svg class="ui-icon-xs icon-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="13" height="13" x="5.5" y="5.5" rx="2"/></svg>
+        <svg class="ui-icon-xs icon-restore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;"><rect width="10" height="10" x="8" y="4" rx="1.5"/><path d="M4 8v10a2 2 0 0 0 2 2h10"/></svg>
+      </button>
+      <button class="win-btn win-btn-close" onclick="closeDesktopApp()" title="关闭应用">
+        <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
   </header>
 
   <!-- 外部冲突提示栏（当本地有改动且外部也修改了时出现） -->
   <div class="conflict-bar" id="conflictBar">
-    <span>⚠ 警告：该文件在外部已被修改，您当前在编辑器中有未保存的变动！</span>
-    <div style="display:flex;gap:8px;">
+    <div class="conflict-msg">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span>警告：该文件在外部已被修改，您当前在编辑器中有未保存的变动！</span>
+    </div>
+    <div class="conflict-actions">
       <button class="btn" onclick="reloadExternalFile()">重新加载外部版本 (丢弃当前)</button>
       <button class="btn btn-primary" onclick="overwriteExternalFile()">强制覆盖外部版本</button>
     </div>
   </div>
 
   <!-- 主体工作区 -->
-  <main class="main">
+  <main class="main" id="mainSplit">
     <!-- 左侧编辑区 -->
-    <section class="editor-pane">
+    <section class="editor-pane" id="editorPane">
       <div class="pane-header">
-        <span>📝 MARKDOWN / MERMAID 编辑器</span>
-        <span id="lineCount">0 行</span>
+        <div class="pane-title">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>MARKDOWN / MERMAID 编辑器</span>
+        </div>
+        <span class="pane-meta" id="lineCount">0 行</span>
       </div>
-      
-      <div class="editor-wrapper">
-        <textarea id="editor" placeholder="在此输入 Markdown 或直接粘贴 Mermaid 图表源码...&#10;支持拖拽 .md/.mmd 文件至窗口快速打开"># 流程图示例
+
+      <div class="editor-body">
+        <!-- 行号槽（与软换行逐像素对齐） -->
+        <div class="gutter" id="editorGutter">
+          <div class="gutter-inner" id="gutterInner"></div>
+        </div>
+        <div class="editor-ta-wrap">
+          <textarea id="editor" spellcheck="false" aria-label="Markdown 编辑器" placeholder="在此输入 Markdown 或直接粘贴 Mermaid 图表源码...&#10;支持拖拽 .md/.mmd 文件至窗口快速打开"># 流程图示例
 
 ```mermaid
 flowchart TD
@@ -77,39 +178,139 @@ flowchart TD
     query --> cache["写入 Redis 缓存"]
     cache --> finish([响应客户端结果])
 ```</textarea>
+          <!-- 诊断行脉冲高亮层 -->
+          <div class="editor-pulse-layer" id="pulseLayer"></div>
+          <!-- 软换行测量镜像（不可见） -->
+          <div class="editor-mirror" id="wrapMirror" aria-hidden="true"></div>
+        </div>
       </div>
 
       <!-- 底部语法诊断面板 -->
       <div class="diag-panel" id="diagPanel">
         <div class="diag-header" onclick="document.getElementById('diagList').classList.toggle('collapsed')">
-          <span>🔍 语法诊断 <span id="diagCount">(检测中)</span></span>
-          <span style="font-size:10px;color:var(--text-muted);">点击条目可跳转定位代码行</span>
+          <div class="diag-header-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>语法诊断 <span id="diagCount">(检测中)</span></span>
+          </div>
+          <span class="diag-header-hint">点击条目可跳转定位代码行</span>
         </div>
         <div class="diag-list" id="diagList"></div>
       </div>
     </section>
 
-    <!-- 右侧预览区 -->
-    <section class="preview-pane">
+    <!-- 可拖拽分栏手柄 -->
+    <div class="splitter" id="splitter" title="拖拽调整分栏宽度（双击复位 50/50）">
+      <span class="splitter-grip"></span>
+    </div>
+
+    <!-- 右侧预览画布 -->
+    <section class="preview-pane" id="previewPane">
       <div class="pane-header">
-        <span>👁 实时可视化预览</span>
-        <span style="font-size:11px;">渲染模式: Mermaid v11 本地引擎</span>
+        <div class="pane-title">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>实时可视化预览</span>
+        </div>
+        <!-- 现代 Segmented Control 分段控制器 (支持 ProcessOn 极夜黑) -->
+        <div class="segmented-control" id="canvasThemePicker" role="radiogroup" aria-label="画布底色风格">
+          <button class="seg-btn active" data-theme="obsidian" title="ProcessOn 极夜黑 (精密微点阵)">极夜黑</button>
+          <button class="seg-btn" data-theme="white" title="纯白">纯白</button>
+          <button class="seg-btn" data-theme="slate" title="极简灰">极简灰</button>
+          <button class="seg-btn" data-theme="dark" title="暗黑">暗黑</button>
+          <button class="seg-btn" data-theme="blueprint" title="蓝图网格纸">蓝图</button>
+        </div>
       </div>
-      <div class="preview-content" id="preview">
-        <p style="color:#999;padding:20px;">正在加载渲染引擎...</p>
+
+      <div class="preview-viewport canvas-obsidian" id="previewViewport">
+        <div class="canvas-stage" id="canvasStage">
+          <div class="preview-content" id="preview">
+            <p class="preview-empty">正在加载渲染引擎...</p>
+          </div>
+        </div>
+
+        <!-- 画布浮动工具条 (磨砂悬浮胶囊) -->
+        <div class="canvas-toolbar" id="canvasToolbar">
+          <button class="ct-btn" id="ctZoomOut" title="缩小 (25% 起)">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <span class="ct-readout" id="zoomReadout" title="当前缩放比例">100%</span>
+          <button class="ct-btn" id="ctZoomIn" title="放大 (至 500%)">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <span class="ct-sep"></span>
+          <button class="ct-btn" id="ctFit" title="适应画布（双击空白同样生效）">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+          </button>
+          <button class="ct-btn" id="ctReset" title="1:1 还原">1:1</button>
+          <span class="ct-sep"></span>
+          <div class="ct-export-wrap" id="exportWrap">
+            <button class="ct-btn" id="ctExport" title="导出 PNG / SVG / 复制源码">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </button>
+            <div class="ct-menu" id="exportMenu">
+              <button class="ct-menu-item" data-export="png">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+                <span>下载 2x 高清 PNG</span>
+              </button>
+              <button class="ct-menu-item" data-export="svg">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                <span>下载 SVG 矢量图</span>
+              </button>
+              <button class="ct-menu-item" data-export="copy">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span>复制 SVG 源码</span>
+              </button>
+            </div>
+          </div>
+          <button class="ct-btn" id="ctLineContrast" onclick="toggleLineContrast()" title="连线高对比度增强 / 霓虹微光切换">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          </button>
+          <button class="ct-btn" id="ctFullscreen" title="全屏预览 (Esc 退出)">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+          </button>
+        </div>
+
+        <!-- 画布操作提示（首次展示后自动淡出） -->
+        <div class="canvas-hint" id="canvasHint">滚轮缩放 · 中键 / 空格+左键平移 · 双击空白适应画布</div>
       </div>
     </section>
   </main>
+
+  <!-- 底部状态栏 (呼吸指示微光) -->
+  <footer class="status-bar" id="statusBar">
+    <span class="sb-seg" id="sbCursor">Ln 1, Col 1</span>
+    <span class="sb-seg" id="sbStats">0 字 · 1 行</span>
+    <span class="sb-seg sb-optional">UTF-8</span>
+    <span class="sb-spacer"></span>
+    <span class="sb-seg sb-optional sb-engine" id="sbEngine"><i class="sb-dot"></i>渲染引擎初始化…</span>
+    <span class="sb-seg sb-optional" id="sbTime">⏱ --</span>
+    <span class="sb-seg" id="sbZoom">100%</span>
+  </footer>
+
+  <!-- Toast 通知容器 -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- 拖拽文件悬浮遮罩 -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-overlay-inner">
+      <svg class="ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
+      <span>松开鼠标以打开文件</span>
+    </div>
+  </div>
 
   <!-- 模态框 1：目录浏览器 -->
   <div class="modal-overlay" id="browseModal">
     <div class="modal">
       <div class="modal-header">
-        <h3 id="browseModalTitle">📁 打开本地文件</h3>
-        <button class="modal-close" onclick="closeModal('browseModal')">✕</button>
+        <h3 id="browseModalTitle">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+          <span>打开本地文件</span>
+        </h3>
+        <button class="modal-close" onclick="closeModal('browseModal')" title="关闭">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
-        <div style="font-size:12px;color:var(--text-muted);">当前路径: <span id="browsePath" style="color:var(--accent);font-family:monospace;"></span></div>
+        <div class="hint-text">当前路径: <span id="browsePath" class="mono-path"></span></div>
         <div class="file-list" id="browseList"></div>
       </div>
       <div class="modal-footer">
@@ -120,24 +321,29 @@ flowchart TD
 
   <!-- 模态框 2：语法纠正 Diff 预览 -->
   <div class="modal-overlay" id="fixModal">
-    <div class="modal" style="max-width:800px;">
+    <div class="modal modal-lg">
       <div class="modal-header">
-        <h3>⚡ 语法自动修复确认</h3>
-        <button class="modal-close" onclick="closeModal('fixModal')">✕</button>
+        <h3>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>语法自动修复确认</span>
+        </h3>
+        <button class="modal-close" onclick="closeModal('fixModal')" title="关闭">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
-        <div style="font-size:12px;color:var(--text-muted);">
+        <div class="hint-text">
           已命中的可安全修复规则：
-          <ul id="fixAppliedList" style="margin:6px 0 10px 18px;color:var(--success);"></ul>
+          <ul id="fixAppliedList" class="fix-applied-list"></ul>
         </div>
-        <div style="display:flex;gap:10px;height:240px;">
-          <div style="flex:1;display:flex;flex-direction:column;">
-            <span style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">修复前：</span>
-            <pre id="fixDiffBefore" style="flex:1;background:#181825;color:#f38ba8;padding:8px;font-size:12px;overflow:auto;border-radius:4px;"></pre>
+        <div class="diff-grid">
+          <div class="diff-col">
+            <span class="diff-label">修复前：</span>
+            <pre id="fixDiffBefore" class="diff-pre before"></pre>
           </div>
-          <div style="flex:1;display:flex;flex-direction:column;">
-            <span style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">修复后：</span>
-            <pre id="fixDiffAfter" style="flex:1;background:#181825;color:#a6e3a1;padding:8px;font-size:12px;overflow:auto;border-radius:4px;"></pre>
+          <div class="diff-col">
+            <span class="diff-label">修复后：</span>
+            <pre id="fixDiffAfter" class="diff-pre after"></pre>
           </div>
         </div>
       </div>
@@ -150,17 +356,22 @@ flowchart TD
 
   <!-- 模态框 3：AI 流程图生成器与自愈重试环 -->
   <div class="modal-overlay" id="aiModal">
-    <div class="modal" style="max-width:840px;">
+    <div class="modal modal-lg">
       <div class="modal-header">
-        <h3>✨ AI 智能生成流程图</h3>
-        <button class="modal-close" onclick="closeModal('aiModal')">✕</button>
+        <h3>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          <span>AI 智能生成流程图</span>
+        </h3>
+        <button class="modal-close" onclick="closeModal('aiModal')" title="关闭">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="form-group">
           <label>需求描述 / 业务流程：</label>
           <textarea class="form-control" id="aiPrompt" placeholder="例如：设计一个分布式任务调度系统的执行流程，包含主节点分发任务、工作节点心跳上报、超时重试以及最终结果落库..."></textarea>
         </div>
-        <div style="display:flex;gap:12px;">
+        <div class="form-row">
           <div class="form-group" style="flex:1;">
             <label>偏好图表类型：</label>
             <select class="form-control" id="aiType">
@@ -171,47 +382,82 @@ flowchart TD
               <option value="stateDiagram-v2">stateDiagram-v2 (状态机图)</option>
               <option value="erDiagram">erDiagram (ER 实体关系图)</option>
               <option value="classDiagram">classDiagram (类图/包图·namespace)</option>
-              <option value="mindmap">mindmap (鱼骨图/根因分解思维导图)</option>
+              <option value="mindmap">mindmap (思维导图·根因分解)</option>
+              <option value="fishbone">fishbone (专业因果鱼骨图·石川图)</option>
               <option value="architecture-beta">architecture-beta (云与微服务架构拓扑图)</option>
               <option value="quadrantchart">quadrantchart (四象限决策评估图)</option>
               <option value="gantt">gantt (项目交付甘特图)</option>
               <option value="timeline">timeline (架构演进与里程碑时间线)</option>
             </select>
           </div>
-          <div style="align-self:flex-end;">
-            <button class="btn btn-ai" style="padding:9px 18px;" onclick="triggerAiGenerate()">🚀 开始生成 / 修复</button>
+          <div class="form-row-end">
+            <button class="btn btn-ai btn-lg" onclick="triggerAiGenerate()">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>开始生成 / 修复</span>
+            </button>
           </div>
         </div>
 
-        <div id="aiStatus" style="font-size:12px;color:var(--accent);min-height:16px;"></div>
+        <div id="aiStatus" class="ai-status"></div>
 
         <!-- 生成结果与预览左右分栏 -->
-        <div id="aiResultWrap" style="display:none;gap:10px;height:260px;">
-          <div style="flex:1;display:flex;flex-direction:column;">
-            <span style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Mermaid 源码：</span>
-            <textarea class="form-control" id="aiResultCode" style="flex:1;font-family:monospace;font-size:12px;resize:none;"></textarea>
+        <div id="aiResultWrap" class="ai-result-grid" style="display:none;">
+          <div class="ai-result-col">
+            <span class="diff-label">Mermaid 源码：</span>
+            <textarea class="form-control ai-code" id="aiResultCode"></textarea>
           </div>
-          <div style="flex:1;display:flex;flex-direction:column;">
-            <span style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">即时效果预览：</span>
-            <div id="aiPreview" style="flex:1;background:#fff;border-radius:4px;overflow:auto;padding:12px;display:flex;justify-content:center;align-items:center;"></div>
+          <div class="ai-result-col">
+            <span class="diff-label">即时效果预览：</span>
+            <div id="aiPreview" class="ai-preview-box"></div>
           </div>
         </div>
       </div>
       <div class="modal-footer">
         <button class="btn" onclick="closeModal('aiModal')">关闭</button>
-        <button class="btn btn-primary" id="aiInsertBtn" style="display:none;" onclick="insertAiResult()">📥 插入到编辑器</button>
+        <button class="btn btn-primary" id="aiInsertBtn" style="display:none;" onclick="insertAiResult()">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>插入到编辑器</span>
+        </button>
       </div>
     </div>
   </div>
 
   <!-- 模态框 4：系统与 AI 配置 -->
   <div class="modal-overlay" id="settingsModal">
-    <div class="modal" style="max-width:540px;">
+    <div class="modal modal-sm">
       <div class="modal-header">
-        <h3>⚙ 系统与 AI 服务设置</h3>
-        <button class="modal-close" onclick="closeModal('settingsModal')">✕</button>
+        <h3>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>系统与 AI 服务设置</span>
+        </h3>
+        <button class="modal-close" onclick="closeModal('settingsModal')" title="关闭">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
+        <div class="form-group">
+          <label>软件界面视觉风格 (App Theme)：</label>
+          <select class="form-control" id="appThemeSel" onchange="onAppThemeSelChange(this.value)">
+            <option value="system">💻 跟随系统（默认 · 自动检测亮暗并实时响应）</option>
+            <option value="dark">🌌 极夜黑（ProcessOn 旗舰深色）</option>
+            <option value="light">☀️ 清新流线纯白（Paper White）</option>
+            <option value="blueprint">🌐 暗夜蓝图（Cyber Blueprint）</option>
+            <option value="slate">🪨 极简暗灰（Minimal Slate）</option>
+          </select>
+          <span class="form-hint">默认跟随系统深色/浅色偏好；也可自定义蓝图与石板灰高级风格</span>
+        </div>
+        <div class="form-divider"></div>
+        <div class="form-group">
+          <label>Mermaid 图表主题：</label>
+          <select class="form-control" id="mermaidThemeSel">
+            <option value="default">default（明亮 · 默认蓝紫）</option>
+            <option value="dark">dark（暗黑 · 深色画布友好）</option>
+            <option value="neutral">neutral（中性灰 · 印刷风）</option>
+            <option value="forest">forest（森林绿 · 自然风）</option>
+          </select>
+          <span class="form-hint">切换后立即重绘；极夜黑/暗黑画布会自动联动推荐主题</span>
+        </div>
+        <div class="form-divider"></div>
         <div class="form-group">
           <label>OpenAI 兼容 Base URL：</label>
           <input type="text" class="form-control" id="aiBaseUrl" placeholder="https://open.bigmodel.cn/api/paas/v4">
@@ -228,16 +474,61 @@ flowchart TD
           <label>出站 HTTP 代理 (可选)：</label>
           <input type="text" class="form-control" id="aiProxy" placeholder="例如 http://127.0.0.1:7897 (留空则直连)">
         </div>
-        <div id="aiTestStatus" style="font-size:12px;min-height:16px;"></div>
+        <div id="aiTestStatus" class="ai-test-status"></div>
       </div>
       <div class="modal-footer">
-        <button class="btn" onclick="testAiConnection()">🔌 测试连接</button>
+        <button class="btn" onclick="testAiConnection()">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>
+          <span>测试连接</span>
+        </button>
         <button class="btn" onclick="closeModal('settingsModal')">取消</button>
         <button class="btn btn-primary" onclick="saveSettings()">保存配置</button>
       </div>
     </div>
   </div>
 
+  <!-- 模态框 5：快捷键速查 -->
+  <div class="modal-overlay" id="helpModal">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h3>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M6 12h.01"/><path d="M18 12h.01"/><path d="M10 16h4"/></svg>
+          <span>快捷键速查</span>
+        </h3>
+        <button class="modal-close" onclick="closeModal('helpModal')" title="关闭">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="help-section">
+          <div class="help-section-title">全局操作</div>
+          <div class="help-grid">
+            <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>S</kbd></span><span>保存当前文件</span></div>
+            <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>R</kbd></span><span>立即重新渲染</span></div>
+            <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>B</kbd></span><span>打开本地文件浏览器</span></div>
+            <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd></span><span>AI 流程图生成弹窗</span></div>
+            <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></span><span>一键语法修复确认</span></div>
+            <div class="help-row"><span><kbd>?</kbd></span><span>弹出本速查帮助</span></div>
+            <div class="help-row"><span><kbd>Esc</kbd></span><span>关闭弹窗 / 退出全屏</span></div>
+          </div>
+        </div>
+        <div class="help-section">
+          <div class="help-section-title">预览画布</div>
+          <div class="help-grid">
+            <div class="help-row"><span>鼠标滚轮</span><span>以指针为中心自由缩放 (25% ~ 500%)</span></div>
+            <div class="help-row"><span>鼠标中键拖拽</span><span>平移画布</span></div>
+            <div class="help-row"><span><kbd>空格</kbd> + 左键拖拽</span><span>抓手平移画布</span></div>
+            <div class="help-row"><span>双击空白区域</span><span>自适应画布居中 (Fit)</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="closeModal('helpModal')">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="fishbone.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

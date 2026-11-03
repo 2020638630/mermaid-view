@@ -10,13 +10,22 @@
 import copy
 import json
 import os
+import sys
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent
-CONFIG_PATH = ROOT / 'config.json'
+# 只读静态资产目录（PyInstaller 冻结时解包至 sys._MEIPASS，源码态为当前项目根）
+ASSETS_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
+
+# 用户数据可写持久化目录（PyInstaller 冻结时基于可执行程序所在目录，源码态为当前项目根）
+IS_FROZEN = getattr(sys, 'frozen', False)
+USER_DATA_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent
+
+# 保留 ROOT 别名以兼容既有代码与测试夹具
+ROOT = ASSETS_DIR
+CONFIG_PATH = USER_DATA_DIR / 'config.json'
 
 _CONFIG_LOCK = threading.Lock()
 
@@ -65,6 +74,7 @@ def load(path: Path | str = CONFIG_PATH) -> dict[str, Any]:
 def save(cfg: dict[str, Any], path: Path | str = CONFIG_PATH):
     """保存配置（线程安全 + 临时文件原子替换写入，防范并发截断损坏）。"""
     target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(cfg, ensure_ascii=False, indent=2) + '\n'
 
     with _CONFIG_LOCK:
