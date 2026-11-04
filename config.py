@@ -49,55 +49,59 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+def _load_locked(target: Path) -> dict[str, Any]:
+    cfg = copy.deepcopy(DEFAULTS)
+    if target.exists():
+        try:
+            content = target.read_text(encoding='utf-8')
+            data = json.loads(content) if content.strip() else {}
+        except (OSError, ValueError):
+            data = {}
+
+        for section in ('ai', 'file', 'server'):
+            if isinstance(data.get(section), dict):
+                cfg[section].update({k: v for k, v in data[section].items() if v is not None})
+        if isinstance(data.get('recent'), list):
+            cfg['recent'] = data['recent']
+    return cfg
+
+
 def load(path: Path | str = CONFIG_PATH) -> dict[str, Any]:
     """加载配置（线程安全），缺失项用默认值补齐。"""
     target = Path(path)
-    cfg = copy.deepcopy(DEFAULTS)
-
     with _CONFIG_LOCK:
-        if target.exists():
+        return _load_locked(target)
+
+
+def _atomic_save_locked(cfg: dict[str, Any], target: Path):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    content = json.dumps(cfg, ensure_ascii=False, indent=2) + '\n'
+    temp_file = tempfile.NamedTemporaryFile(
+        mode='w',
+        dir=target.parent,
+        delete=False,
+        encoding='utf-8'
+    )
+    try:
+        temp_file.write(content)
+        temp_file.flush()
+        os.fsync(temp_file.fileno())
+        temp_file.close()
+        os.replace(temp_file.name, target)
+    except Exception:
+        if os.path.exists(temp_file.name):
             try:
-                content = target.read_text(encoding='utf-8')
-                data = json.loads(content) if content.strip() else {}
-            except (OSError, ValueError):
-                data = {}
-
-            for section in ('ai', 'file', 'server'):
-                if isinstance(data.get(section), dict):
-                    cfg[section].update({k: v for k, v in data[section].items() if v is not None})
-            if isinstance(data.get('recent'), list):
-                cfg['recent'] = data['recent']
-
-    return cfg
+                os.remove(temp_file.name)
+            except OSError:
+                pass
+        raise
 
 
 def save(cfg: dict[str, Any], path: Path | str = CONFIG_PATH):
     """保存配置（线程安全 + 临时文件原子替换写入，防范并发截断损坏）。"""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    content = json.dumps(cfg, ensure_ascii=False, indent=2) + '\n'
-
     with _CONFIG_LOCK:
-        # 在目标文件同目录下创建临时文件，确保 os.replace 为同分区原子操作
-        temp_file = tempfile.NamedTemporaryFile(
-            mode='w',
-            dir=target.parent,
-            delete=False,
-            encoding='utf-8'
-        )
-        try:
-            temp_file.write(content)
-            temp_file.flush()
-            os.fsync(temp_file.fileno())
-            temp_file.close()
-            os.replace(temp_file.name, target)
-        except Exception:
-            if os.path.exists(temp_file.name):
-                try:
-                    os.remove(temp_file.name)
-                except OSError:
-                    pass
-            raise
+        _atomic_save_locked(cfg, target)
 
 
 def update_recent(cfg: dict[str, Any], file_path: str, limit: int = 8):
@@ -106,3 +110,21 @@ def update_recent(cfg: dict[str, Any], file_path: str, limit: int = 8):
     rec = [p for p in cfg.get('recent', []) if os.path.normcase(p) != normalized]
     rec.insert(0, file_path)
     cfg['recent'] = rec[:limit]
+
+
+def update_config(modifier_fn: Any, path: Path | str = CONFIG_PATH) -> dict[str, Any]:
+    """在全局配置锁保护下原子执行读取、修改和持久化落盘，杜绝多线程读-改-写竞态。"""
+    target = Path(path)
+    with _CONFIG_LOCK:
+        cfg = _load_locked(target)
+        modifier_fn(cfg)
+        _atomic_save_locked(cfg, target)
+        return cfg
+
+
+def record_recent(file_path: str, limit: int = 8, path: Path | str = CONFIG_PATH) -> list[str]:
+    """线程安全地在锁内完成 load -> update_recent -> atomic save，杜绝并发竞争丢失。"""
+    def _mutate(cfg: dict[str, Any]):
+        update_recent(cfg, file_path, limit)
+    res_cfg = update_config(_mutate, path=path)
+    return res_cfg.get('recent', [])

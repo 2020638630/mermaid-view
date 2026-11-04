@@ -9,10 +9,10 @@
 面向工程师、架构师与技术文档撰写者的生产力桌面应用。
 零外部网络依赖、秒级启动、原生双窗口协同与 AI 赋能。
 
-[![Python Version](https://img.shields.io/badge/Python-3.12+-blue.svg)](https://www.python.org/)
+[![Python Version](https://img.shields.io/badge/Python-3.10%2B%20(Recommended%203.12%2B)-blue.svg)](https://www.python.org/)
 [![Mermaid Version](https://img.shields.io/badge/Mermaid.js-v11.16.0-ff69b4.svg)](https://mermaid.js.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Cross--Platform-success.svg)](#)
-[![Tests](https://img.shields.io/badge/Tests-40%2F40%20Passed-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/Tests-43%2F43%20Passed-brightgreen.svg)](#)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](#)
 
 </div>
@@ -142,8 +142,8 @@ python -m unittest discover -s tests -v
 ```
 
 ```text
-Ran 40 tests in 1.036s
-OK (40/40 tests passing)
+Ran 43 tests in 1.050s
+OK (43/43 tests passing)
 ```
 
 ---

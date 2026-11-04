@@ -26,6 +26,10 @@
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
         <span>保存</span>
       </button>
+      <button class="btn" onclick="openBrowseModal(true)" title="快捷键 Ctrl+Shift+S 另存为本地新文件">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        <span>另存为</span>
+      </button>
       <div class="dropdown" id="recentDropdown">
         <button class="btn" onclick="toggleRecentDropdown()" title="查看最近打开的历史文件">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
@@ -297,13 +301,13 @@ flowchart TD
     </div>
   </div>
 
-  <!-- 模态框 1：目录浏览器 -->
+  <!-- 模态框 1：目录浏览器（支持打开与另存为） -->
   <div class="modal-overlay" id="browseModal">
     <div class="modal">
       <div class="modal-header">
         <h3 id="browseModalTitle">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
-          <span>打开本地文件</span>
+          <span id="browseModalTitleText">打开本地文件</span>
         </h3>
         <button class="modal-close" onclick="closeModal('browseModal')" title="关闭">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -312,9 +316,19 @@ flowchart TD
       <div class="modal-body">
         <div class="hint-text">当前路径: <span id="browsePath" class="mono-path"></span></div>
         <div class="file-list" id="browseList"></div>
+        <div id="browseSaveAsBox" style="display: none; margin-top: 12px;">
+          <div class="form-group">
+            <label for="saveAsFileName">另存为文件名 (.md 或 .mmd):</label>
+            <input type="text" id="saveAsFileName" class="form-control" placeholder="例如: diagram.md" autocomplete="off" />
+          </div>
+        </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer" id="browseModalFooter">
         <button class="btn" onclick="closeModal('browseModal')">取消</button>
+        <button class="btn btn-primary" id="browseSaveBtn" style="display: none;" onclick="confirmSaveAs()">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
+          <span>确定保存</span>
+        </button>
       </div>
     </div>
   </div>
@@ -504,6 +518,7 @@ flowchart TD
           <div class="help-section-title">全局操作</div>
           <div class="help-grid">
             <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>S</kbd></span><span>保存当前文件</span></div>
+            <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span><span>另存为本地新文件</span></div>
             <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>R</kbd></span><span>立即重新渲染</span></div>
             <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>B</kbd></span><span>打开本地文件浏览器</span></div>
             <div class="help-row"><span><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd></span><span>AI 流程图生成弹窗</span></div>

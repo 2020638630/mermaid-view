@@ -72,6 +72,15 @@ class TestServerAPI(unittest.TestCase):
         self.assertIn('has_key', data['ai'])
         self.assertNotIn('api_key', data['ai'])
 
+    def test_head_request_no_body(self):
+        url = f'http://127.0.0.1:{self.port}/api/config'
+        req = urllib.request.Request(url, method='HEAD')
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.read(), b'')  # HEAD 遵循 HTTP 语义，不得返回响应体
+            self.assertIn('Content-Length', resp.headers)
+            self.assertTrue(int(resp.headers['Content-Length']) > 0)
+
     def test_static_path_traversal_blocked(self):
         # 尝试通过 GET /../config.json 越界下载敏感配置文件
         url = f'http://127.0.0.1:{self.port}/../config.json'

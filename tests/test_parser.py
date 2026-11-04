@@ -25,6 +25,17 @@ class TestMarkdownParser(unittest.TestCase):
         # 验证 <br/> 被转义，防止被浏览器误解析
         self.assertIn('&lt;br/&gt;', html)
 
+    def test_xss_injection_defused(self):
+        # 验证恶意的 script 与 img onerror 不会被渲染为原始标签
+        md = "# 攻击标题 <script>alert('xss')</script>\n\n<img src=x onerror=alert(1)>\n\n[点击跳转](javascript:alert(1))"
+        html = md_to_html(md)
+        self.assertNotIn('<script>', html)
+        self.assertIn('&lt;script&gt;alert(\'xss\')&lt;/script&gt;', html)
+        self.assertNotIn('<img src=x onerror=alert(1)>', html)
+        self.assertIn('&lt;img src=x onerror=alert(1)&gt;', html)
+        self.assertNotIn('href="javascript:', html)
+        self.assertIn('href="#"', html)
+
     def test_extract_mermaid_blocks(self):
         md = """# 文档
 

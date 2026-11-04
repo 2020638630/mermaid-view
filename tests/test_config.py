@@ -54,6 +54,26 @@ class TestConfigConcurrency(unittest.TestCase):
         final_cfg = cfg_module.load(self.config_path)
         self.assertTrue(final_cfg['ai']['model'].startswith('model-'))
 
+    def test_concurrent_record_recent(self):
+        # 验证并发写入最近文件列表不会发生数据竞争截断或损坏
+        errors = []
+
+        def worker_recent(idx: int):
+            try:
+                cfg_module.record_recent(f'/path/to/file_{idx}.md', limit=8, path=self.config_path)
+            except Exception as e:
+                errors.append(e)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+            futures = [executor.submit(worker_recent, i) for i in range(25)]
+            concurrent.futures.wait(futures)
+
+        self.assertEqual(errors, [])
+        final_cfg = cfg_module.load(self.config_path)
+        recent = final_cfg.get('recent', [])
+        self.assertLessEqual(len(recent), 8)
+        self.assertTrue(all(p.startswith('/path/to/file_') for p in recent))
+
 
 if __name__ == '__main__':
     unittest.main()

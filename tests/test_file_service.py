@@ -56,6 +56,12 @@ class TestFileService(unittest.TestCase):
         self.assertFalse(res2.get('ok', False))
         self.assertTrue(res2.get('conflict', False))
 
+        # 开启 force=True 强制覆盖，预期成功
+        res3 = self.service.write_file(file_path, "v3 local forced", base_mtime=mtime1, force=True)
+        self.assertTrue(res3.get('ok', False))
+        self.assertFalse(res3.get('conflict', False))
+        self.assertEqual(self.service.read_file(file_path)['content'], "v3 local forced")
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -937,8 +937,8 @@ function loadPreferences() {
 
   const savedH = parseFloat(localStorage.getItem(lsKey('splitH')));
   const savedV = parseFloat(localStorage.getItem(lsKey('splitV')));
-  if (!isNaN(savedH)) state.splitPct.h = Math.min(0.8, Math.max(0.2, savedH));
-  if (!isNaN(savedV)) state.splitPct.v = Math.min(0.8, Math.max(0.2, savedV));
+  if (!isNaN(savedH)) state.splitPct.h = Math.min(0.88, Math.max(0.12, savedH));
+  if (!isNaN(savedV)) state.splitPct.v = Math.min(0.88, Math.max(0.12, savedV));
 }
 
 window.toggleLineContrast = function() {
@@ -1081,7 +1081,9 @@ function updateFileBadge() {
     return;
   }
   const name = state.currentFile.split(/[/\\]/).pop();
-  el.fileBadge.innerHTML = `${fileSvg} <span class="file-badge-text">${name}</span>`;
+  el.fileBadge.innerHTML = `${fileSvg} <span class="file-badge-text"></span>`;
+  const textSpan = el.fileBadge.querySelector('.file-badge-text');
+  if (textSpan) textSpan.textContent = name;
   el.fileBadge.title = state.currentFile;
   el.fileBadge.classList.toggle('dirty', state.isDirty);
 }
@@ -1205,7 +1207,7 @@ async function openFile(filePath) {
   }
 }
 
-async function saveFile() {
+async function saveFile(force = false) {
   if (!state.currentFile) {
     // 尚未关联文件时弹出另存为浏览器
     openBrowseModal(true);
@@ -1215,7 +1217,8 @@ async function saveFile() {
   const payload = {
     path: state.currentFile,
     content: el.editor.value,
-    base_mtime: state.currentMtime,
+    base_mtime: force ? null : state.currentMtime,
+    force: !!force,
   };
 
   try {
@@ -1242,7 +1245,7 @@ async function saveFile() {
     markDirty(false);
     state.externalConflict = false;
     el.conflictBar.classList.remove('active');
-    showToast('已保存至本地文件', 'success');
+    showToast(force ? '已强制覆盖并保存文件' : '已保存至本地文件', 'success');
   } catch (err) {
     showToast(`保存异常: ${err.message}`, 'error');
   }
@@ -1291,8 +1294,91 @@ function overwriteExternalFile() {
 async function openBrowseModal(isSaveAs = false) {
   el.browseModal.classList.add('active');
   el.browseModal.dataset.mode = isSaveAs ? 'save' : 'open';
-  document.getElementById('browseModalTitle').textContent = isSaveAs ? '📁 另存为本地文件' : '📁 打开本地文件';
+
+  const titleTextEl = document.getElementById('browseModalTitleText');
+  if (titleTextEl) {
+    titleTextEl.textContent = isSaveAs ? '另存为本地文件' : '打开本地文件';
+  }
+
+  const saveBox = document.getElementById('browseSaveAsBox');
+  const saveBtn = document.getElementById('browseSaveBtn');
+  const fileNameInput = document.getElementById('saveAsFileName');
+
+  if (isSaveAs) {
+    if (saveBox) saveBox.style.display = 'block';
+    if (saveBtn) saveBtn.style.display = 'inline-flex';
+    if (fileNameInput) {
+      if (state.currentFile) {
+        fileNameInput.value = state.currentFile.split(/[/\\]/).pop();
+      } else if (!fileNameInput.value) {
+        fileNameInput.value = 'diagram.md';
+      }
+      setTimeout(() => {
+        fileNameInput.focus();
+        fileNameInput.select();
+      }, 50);
+    }
+  } else {
+    if (saveBox) saveBox.style.display = 'none';
+    if (saveBtn) saveBtn.style.display = 'none';
+  }
+
   await browseDirectory(state.browseCurrentDir);
+}
+
+async function confirmSaveAs() {
+  const input = document.getElementById('saveAsFileName');
+  let filename = (input ? input.value : '').trim();
+  if (!filename) {
+    showToast('请输入要保存的文件名', 'warn');
+    if (input) input.focus();
+    return;
+  }
+
+  // 默认补充 .md 扩展名
+  if (!/\.[a-zA-Z0-9]+$/.test(filename)) {
+    filename += '.md';
+  }
+
+  if (!state.browseCurrentDir) {
+    showToast('无法获取当前目标保存目录', 'error');
+    return;
+  }
+
+  const separator = state.browseCurrentDir.includes('/') ? '/' : '\\';
+  const fullPath = state.browseCurrentDir.endsWith(separator)
+    ? `${state.browseCurrentDir}${filename}`
+    : `${state.browseCurrentDir}${separator}${filename}`;
+
+  const payload = {
+    path: fullPath,
+    content: el.editor.value,
+    force: true,
+  };
+
+  try {
+    const res = await fetch('/api/file', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.error) {
+      showToast(`另存为失败: ${data.error}`, 'error');
+      return;
+    }
+
+    closeModal('browseModal');
+    state.currentFile = data.path;
+    state.currentMtime = data.mtime;
+    markDirty(false);
+    state.externalConflict = false;
+    if (el.conflictBar) el.conflictBar.classList.remove('active');
+    updateFileBadge();
+    showToast(`文件已成功另存为: ${filename}`, 'success');
+  } catch (err) {
+    showToast(`另存为异常: ${err.message}`, 'error');
+  }
 }
 
 async function browseDirectory(dirPath) {
@@ -1331,8 +1417,13 @@ async function browseDirectory(dirPath) {
         if (item.is_dir) {
           browseDirectory(item.path);
         } else {
-          closeModal('browseModal');
-          openFile(item.path);
+          if (el.browseModal.dataset.mode === 'save') {
+            const input = document.getElementById('saveAsFileName');
+            if (input) input.value = item.name;
+          } else {
+            closeModal('browseModal');
+            openFile(item.path);
+          }
         }
       };
       el.browseList.appendChild(row);
@@ -2083,12 +2174,24 @@ function bindGlobalEvents() {
   });
   el.editor.addEventListener('click', updateEditorStats);
 
+  // 另存为输入框回车快捷确认
+  const saveAsInput = document.getElementById('saveAsFileName');
+  if (saveAsInput) {
+    saveAsInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmSaveAs();
+      }
+    });
+  }
+
   // 统一快捷键
   window.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const key = (e.key || '').toLowerCase();
 
     if (mod && !e.shiftKey && !e.altKey && key === 's') { e.preventDefault(); saveFile(); return; }
+    if (mod && e.shiftKey && !e.altKey && key === 's') { e.preventDefault(); openBrowseModal(true); return; }
     if (mod && !e.shiftKey && !e.altKey && key === 'r') { e.preventDefault(); triggerRender(); return; }
     if (mod && !e.shiftKey && !e.altKey && key === 'b') { e.preventDefault(); openBrowseModal(false); return; }
     if (mod && e.altKey && !e.shiftKey && key === 'a') { e.preventDefault(); openAiModal(); return; }

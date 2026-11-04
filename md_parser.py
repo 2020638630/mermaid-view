@@ -98,14 +98,22 @@ class MarkdownParser:
     # ---- 行内解析 ----
 
     @staticmethod
+    def _sanitize_url(url: str) -> str:
+        """净化 URL，阻止 javascript:/vbscript:/data: 等伪协议 XSS。"""
+        cleaned = url.strip()
+        lower = cleaned.lower()
+        if lower.startswith(('javascript:', 'vbscript:', 'data:')):
+            return '#'
+        return cleaned.replace('"', '&quot;').replace("'", '&#39;')
+
+    @staticmethod
     def parse_inline(text: str) -> str:
-        """行内元素解析：粗体 > 图片 > 链接 > 行内代码 > 斜体。"""
-        # 转义 HTML 特殊字符（但要保留已存在的标签）
-        if not re.search(r'<[^>]+>', text):
-            text = (text
-                    .replace('&', '&amp;')
-                    .replace('<', '&lt;')
-                    .replace('>', '&gt;'))
+        """行内元素解析：无条件转义 HTML 特殊字符，再安全解析粗体、代码、图片、链接等。"""
+        # 无条件转义 HTML 实体，彻底防御外来文档的 XSS 攻击
+        text = (text
+                .replace('&', '&amp;')
+                .replace('<', '&lt;')
+                .replace('>', '&gt;'))
 
         # 行内代码（最高优先级，避免内部被进一步解析）
         text = re.sub(r'`([^`]+)`', r'<code>\1</code>', text)
@@ -114,10 +122,18 @@ class MarkdownParser:
         text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
 
         # 图片 ![alt](url)
-        text = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', r'<img src="\2" alt="\1">', text)
+        def _replace_img(m):
+            alt = m.group(1).replace('"', '&quot;')
+            url = MarkdownParser._sanitize_url(m.group(2))
+            return f'<img src="{url}" alt="{alt}">'
+        text = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', _replace_img, text)
 
         # 链接 [text](url)
-        text = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', r'<a href="\2">\1</a>', text)
+        def _replace_link(m):
+            link_text = m.group(1)
+            url = MarkdownParser._sanitize_url(m.group(2))
+            return f'<a href="{url}">{link_text}</a>'
+        text = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _replace_link, text)
 
         # 斜体
         text = re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)', r'<em>\1</em>', text)
@@ -152,7 +168,8 @@ class MarkdownParser:
     def _parse_code_block(self) -> str:
         """解析围栏代码块。"""
         fence_line = self.lines[self.pos].strip()
-        lang = fence_line[3:].strip()  # 去掉 ``` 后的语言标记
+        raw_lang = fence_line[3:].strip()
+        lang = re.sub(r'[^a-zA-Z0-9_.-]', '', raw_lang)  # 净化语言标记，防止属性注入
 
         self.pos += 1
         code_lines = []

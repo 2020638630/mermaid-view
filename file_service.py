@@ -93,7 +93,7 @@ class FileService:
             'is_mmd': path.suffix.lower() == '.mmd',
         }
 
-    def write_file(self, raw_path: str, content: str, base_mtime: float | int | str | None = None) -> dict[str, Any]:
+    def write_file(self, raw_path: str, content: str, base_mtime: float | int | str | None = None, force: bool = False) -> dict[str, Any]:
         path = self._resolve_and_validate(raw_path, must_exist=False)
         self._check_extension(path)
 
@@ -101,8 +101,8 @@ class FileService:
             if not path.is_file():
                 raise FileServiceError('目标路径已存在但不是普通文件', 400)
             cur_stat = path.stat()
-            # 乐观锁：若提供了有效 base_mtime，且差距超过 0.5 秒，返回 409 冲突
-            if base_mtime is not None:
+            # 乐观锁：若非强制模式 (force=False) 且提供了有效 base_mtime，差距超过 0.5 秒返回 409 冲突
+            if not force and base_mtime is not None:
                 try:
                     parsed_mtime = float(base_mtime)
                     if abs(cur_stat.st_mtime - parsed_mtime) > 0.5:

@@ -92,7 +92,8 @@ class MermaidHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', cors_origin)
             self.send_header('Vary', 'Origin')
         self.end_headers()
-        self.wfile.write(resp)
+        if self.command != 'HEAD':
+            self.wfile.write(resp)
         self.close_connection = True
 
     def _read_json_body(self) -> dict:
@@ -152,10 +153,8 @@ class MermaidHandler(BaseHTTPRequestHandler):
             target_path = query.get('path', [''])[0]
             try:
                 res = FILE_SERVICE.read_file(target_path)
-                # 读取成功记录最近打开
-                cfg = cfg_module.load()
-                cfg_module.update_recent(cfg, res['path'])
-                cfg_module.save(cfg)
+                # 读取成功原子记录最近打开
+                cfg_module.record_recent(res['path'])
                 self._send_json(res)
             except FileServiceError as e:
                 self._send_json({'error': str(e)}, status=e.code)
@@ -245,12 +244,11 @@ class MermaidHandler(BaseHTTPRequestHandler):
             target_path = body.get('path', '')
             content = body.get('content', '')
             base_mtime = body.get('base_mtime')
+            force = bool(body.get('force', False))
             try:
-                res = FILE_SERVICE.write_file(target_path, content, base_mtime)
+                res = FILE_SERVICE.write_file(target_path, content, base_mtime, force=force)
                 if res.get('ok'):
-                    cfg = cfg_module.load()
-                    cfg_module.update_recent(cfg, res['path'])
-                    cfg_module.save(cfg)
+                    cfg_module.record_recent(res['path'])
                 self._send_json(res)
             except FileServiceError as e:
                 self._send_json({'error': str(e)}, status=e.code)
@@ -311,22 +309,22 @@ class MermaidHandler(BaseHTTPRequestHandler):
 
         # 更新配置
         if path == '/api/config':
-            cfg = cfg_module.load()
-            if 'ai' in body and isinstance(body['ai'], dict):
-                ai_data = body['ai']
-                for k in ('base_url', 'model', 'temperature', 'timeout_s', 'proxy'):
-                    if k in ai_data:
-                        cfg['ai'][k] = ai_data[k]
-                # api_key 仅在非空时覆盖，避免被空字符串清除原有 Key
-                if ai_data.get('api_key'):
-                    cfg['ai']['api_key'] = ai_data['api_key']
+            def _update_cfg(c: dict[str, Any]):
+                if 'ai' in body and isinstance(body['ai'], dict):
+                    ai_data = body['ai']
+                    for k in ('base_url', 'model', 'temperature', 'timeout_s', 'proxy'):
+                        if k in ai_data:
+                            c['ai'][k] = ai_data[k]
+                    # api_key 仅在非空时覆盖，避免被空字符串清除原有 Key
+                    if ai_data.get('api_key'):
+                        c['ai']['api_key'] = ai_data['api_key']
 
-            if 'file' in body and isinstance(body['file'], dict):
-                if 'allowed_roots' in body['file']:
-                    cfg['file']['allowed_roots'] = body['file']['allowed_roots']
-                    FILE_SERVICE.set_allowed_roots(cfg['file']['allowed_roots'] or [str(ROOT)])
+                if 'file' in body and isinstance(body['file'], dict):
+                    if 'allowed_roots' in body['file']:
+                        c['file']['allowed_roots'] = body['file']['allowed_roots']
+                        FILE_SERVICE.set_allowed_roots(c['file']['allowed_roots'] or [str(ROOT)])
 
-            cfg_module.save(cfg)
+            cfg_module.update_config(_update_cfg)
             self._send_json({'ok': True, 'message': '配置已保存'})
             return
 
@@ -334,9 +332,7 @@ class MermaidHandler(BaseHTTPRequestHandler):
         if path == '/api/recent':
             recent_path = body.get('path', '')
             if recent_path:
-                cfg = cfg_module.load()
-                cfg_module.update_recent(cfg, recent_path)
-                cfg_module.save(cfg)
+                cfg_module.record_recent(recent_path)
             self._send_json({'ok': True})
             return
 
@@ -353,7 +349,8 @@ class MermaidHandler(BaseHTTPRequestHandler):
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.send_header('Connection', 'close')
             self.end_headers()
-            self.wfile.write(content)
+            if self.command != 'HEAD':
+                self.wfile.write(content)
             self.close_connection = True
         except FileNotFoundError:
             self.send_error(404, 'File Not Found')
