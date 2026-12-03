@@ -5,9 +5,9 @@ Mermaid Studio v2.0 原生桌面客户端引擎 (pywebview + Edge WebView2 + Win
 1. 双窗口协同架构：
    - floating_win (360×72 固定尺寸、透明无边框置顶)：承载 48px 贴边灵动悬浮球与纯 CSS 60fps 滑出毛玻璃胶囊；
    - main_win (无边框 24px 大圆角流线型主工作台)：后台预热，唤起时配合前端 0.28s 弹簧减速放大过渡，彻底杜绝单窗口高频 Resize 引起的重绘闪烁。
-2. Win32 / WebView2 深度去白边与圆角裁剪：
-   - 强制设置 WebView2 DefaultBackgroundColor = Color.Transparent；
-   - 结合 WinForms TransparencyKey 与 Win32 DWM 属性 (DWMWA_WINDOW_CORNER_PREFERENCE) 彻底消除传统方形白底与直角黑框。
+2. Win32 / WebView2 去白边与圆角裁剪：
+   - 不透明宿主与 WebView2 背景保留鼠标命中，GDI 圆形区域裁去悬浮窗外围；
+   - 结合 Win32 DWM 属性 (DWMWA_WINDOW_CORNER_PREFERENCE) 消除方形白底与直角黑框。
 3. 指针拖拽与 SPI_GETWORKAREA 贴边磁吸：
    - 摒弃会吞噬点击事件的 -webkit-app-region: drag；
    - 基于 Win32 SystemParametersInfoW(SPI_GETWORKAREA) 精确计算屏幕可用工作区，实现丝滑阻尼贴边磁吸（左/右边缘自适应）。
@@ -51,6 +51,24 @@ if IS_WIN:
     kernel32.GlobalLock.restype = ctypes.c_void_p
     kernel32.GlobalUnlock.argtypes = [ ctypes.c_void_p ]
     kernel32.GlobalUnlock.restype = wintypes.BOOL
+
+    # HWND/HRGN are pointer-sized on x64. ctypes defaults to a 32-bit int.
+    user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
+    user32.SetWindowRgn.restype = ctypes.c_int
+    gdi32.CreateEllipticRgn.argtypes = [ctypes.c_int] * 4
+    gdi32.CreateEllipticRgn.restype = wintypes.HRGN
+    gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+    gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
+    gdi32.DeleteObject.argtypes = [wintypes.HANDLE]
+    gdi32.DeleteObject.restype = wintypes.BOOL
+    user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    user32.GetDpiForWindow.restype = wintypes.UINT
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = wintypes.LONG
+    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
+    user32.SetWindowLongW.restype = wintypes.LONG
+    dwmapi.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 
     class RECT(ctypes.Structure):
         _fields_ = [
@@ -261,17 +279,33 @@ def normalize_clipboard_to_markdown(raw_text: str) -> tuple[str, str]:
     return text, 'plain_markdown'
 
 
+def _on_ui_thread(native_form, callback):
+    """Post work to the owning WinForms thread; never synchronously wait for it."""
+    if native_form is None or getattr(native_form, 'IsDisposed', False):
+        return False
+    if native_form.InvokeRequired:
+        from System import Action
+        native_form.BeginInvoke(Action(callback))
+    else:
+        callback()
+    return True
+
+
+def _set_window_region(hwnd, region):
+    # Windows owns the region only after a successful SetWindowRgn call.
+    if region and not user32.SetWindowRgn(hwnd, region, True):
+        gdi32.DeleteObject(region)
+
+
 def apply_win32_transparent_rounded_style(window, is_floating: bool = False, corner_radius: int = 24):
     """
     消除 Windows 下 WebView2 无边框透明窗口的“白底/直角黑框”硬伤。
-    - 强制 WebView2 DefaultBackgroundColor = Color.Transparent
-    - 为 WinForms 宿主设置 TransparencyKey 消除灰白底板
+    - 悬浮球采用不透明 WebView2 + GDI 圆形区域，避免透明色导致鼠标穿透
     - 为主窗口启用 DWM 圆角与物理圆角区域裁剪兜底
     """
     if not IS_WIN:
         return
     try:
-        from System import Func, Type
         from System.Drawing import Color, Size
 
         native_form = getattr(window, 'native', None)
@@ -281,15 +315,15 @@ def apply_win32_transparent_rounded_style(window, is_floating: bool = False, cor
         def _apply():
             try:
                 hwnd = int(native_form.Handle.ToInt64())
-                native_form._scale = get_window_dpi_scale(hwnd)
-                # 1. 确保 WebView2 控件本身透明
-                if hasattr(native_form, 'webview') and native_form.webview is not None:
-                    native_form.webview.DefaultBackgroundColor = Color.Transparent
-
-                # 2. 使用极特殊 RGB(1, 2, 3) 作为 WinForms 穿透色，彻底消灭窗体自带灰白底板
-                chroma_color = Color.FromArgb(255, 1, 2, 3)
-                native_form.BackColor = chroma_color
-                native_form.TransparencyKey = chroma_color
+                # BrowserForm._scale is a read-only property in pywebview 6.2.
+                # WebView2 paints through DirectComposition, outside the WinForms
+                # color-key bitmap. TransparencyKey makes the entire host hit-test
+                # transparent, even where the visible WebView2 orb is drawn. Keep
+                # the host opaque and use the GDI region alone for its outline.
+                if is_floating and hasattr(native_form, 'webview') and native_form.webview is not None:
+                    native_form.webview.DefaultBackgroundColor = Color.FromArgb(255, 16, 18, 29)
+                if is_floating:
+                    native_form.BackColor = Color.FromArgb(255, 16, 18, 29)
 
                 if is_floating:
                     # 悬浮球通过 WS_EX_TOOLWINDOW 实现不占用 Alt+Tab 和任务栏（禁止调用 native_form.ShowInTaskbar=False，否则会触发 RecreateHandle 销毁窗口句柄导致 WebView2 抛出 0x80070578 崩溃！）
@@ -324,10 +358,7 @@ def apply_win32_transparent_rounded_style(window, is_floating: bool = False, cor
             except Exception:
                 pass
 
-        if native_form.InvokeRequired:
-            native_form.Invoke(Func[Type](_apply))
-        else:
-            _apply()
+        _on_ui_thread(native_form, _apply)
     except Exception:
         pass
 
@@ -339,12 +370,14 @@ def _update_floating_rgn(
     """
     动态更新 260×260 正方形悬浮球窗口的 Win32 GDI 物理裁剪区域 (SetWindowRgn)：
     - 窗口本身 Width/Height 恒定为 260×scale 严格正方形，彻底杜绝 WebView2 重排与闪烁；
-    - 收起状态 (expanded=False)：仅保留正中心覆盖 52px 小球的正圆区域 (CreateEllipticRgn)，
-      确保悬浮球周围空白区域完全穿透，不阻挡桌面任何点击；
-    - 展开状态 (expanded=True)：以 (cx, cy) 为中心应用 244px 等比大正圆裁剪 (覆盖 228px 轮盘及悬停扩充)，
-      彻底切除 260×260 外围直角白边（WebView2 透明底板穿透硬伤），呈现极致通透纯粹圆盘。
+    - 收起状态 (expanded=False)：覆盖 52px 小球的 1.08 倍悬停缩放；
+    - 展开状态 (expanded=True)：精确贴合 CSS 228px 轮盘的外沿；
+    - 右/下边界仅补一个物理像素容纳栅格化边缘，不额外留出实色宿主圆环。
     """
     if not IS_WIN or native_form is None:
+        return
+    if native_form.InvokeRequired:
+        _on_ui_thread(native_form, lambda: _update_floating_rgn(native_form, expanded))
         return
     try:
         from System.Drawing import Size
@@ -367,28 +400,16 @@ def _update_floating_rgn(
         cx = w_phys / 2.0
         cy = h_phys / 2.0
 
-        if expanded:
-            # 展开态：使用以 (cx, cy) 为中心的大正圆裁剪 (244px 比例)，完美消除 WebView2 方形白框硬伤
-            d = min(w_phys, h_phys) * 244.0 / 260.0
-            rgn = gdi32.CreateEllipticRgn(
-                int(round(cx - d / 2.0)),
-                int(round(cy - d / 2.0)),
-                int(round(cx + d / 2.0)) + 1,
-                int(round(cy + d / 2.0)) + 1,
-            )
-            if rgn:
-                user32.SetWindowRgn(hwnd, rgn, True)
-        else:
-            # 收起态：中心以 (cx, cy) 为圆心的精准正圆 (覆盖 52px 小球 + 悬停微缩放光晕)
-            d = min(w_phys, h_phys) * 58.0 / 260.0
-            rgn = gdi32.CreateEllipticRgn(
-                int(round(cx - d / 2.0)),
-                int(round(cy - d / 2.0)),
-                int(round(cx + d / 2.0)) + 1,
-                int(round(cy + d / 2.0)) + 1,
-            )
-            if rgn:
-                user32.SetWindowRgn(hwnd, rgn, True)
+        diameter = 228.0 if expanded else 52.0 * 1.08
+        d = min(w_phys, h_phys) * diameter / 260.0
+        rgn = gdi32.CreateEllipticRgn(
+            int(round(cx - d / 2.0)),
+            int(round(cy - d / 2.0)),
+            int(round(cx + d / 2.0)) + 1,
+            int(round(cy + d / 2.0)) + 1,
+        )
+        if rgn:
+            _set_window_region(hwnd, rgn)
     except Exception:
         pass
 
@@ -402,30 +423,30 @@ def safe_execute_js(window, script: str):
     if not window:
         return
 
+    native_form = getattr(window, 'native', None)
+    if not native_form:
+        return
+
     def _dispatch():
-        try:
-            native_form = getattr(window, 'native', None)
-            if native_form and hasattr(native_form, 'webview') and native_form.webview:
-                from System import Func, Object
-                # 直接通过 WebView2 原生异步脚本执行，零阻塞，无需跨线程等待回包
-                native_form.webview.Invoke(
-                    Func[Object](lambda: native_form.webview.ExecuteScriptAsync(script))
-                )
-                return
-        except Exception:
-            pass
+        if getattr(native_form, 'IsDisposed', False):
+            return
+        control = getattr(native_form, 'webview', None)
+        if control is not None and control.CoreWebView2 is not None:
+            control.ExecuteScriptAsync(script)
 
-        try:
-            window.evaluate_js(script)
-        except Exception:
-            pass
-
-    threading.Thread(target=_dispatch, daemon=True).start()
+    try:
+        _on_ui_thread(native_form, _dispatch)
+    except Exception:
+        # Never fall back to evaluate_js: its semaphore can wait forever when hidden.
+        pass
 
 
 def _update_window_round_rgn(native_form, radius_logical: int = 24):
     """根据当前窗口尺寸与 DPI 缩放设置圆角裁剪区域（最大化时清除裁剪以铺满屏幕）。"""
     if not IS_WIN or native_form is None:
+        return
+    if native_form.InvokeRequired:
+        _on_ui_thread(native_form, lambda: _update_window_round_rgn(native_form, radius_logical))
         return
     try:
         hwnd = int(native_form.Handle.ToInt64())
@@ -439,7 +460,7 @@ def _update_window_round_rgn(native_form, radius_logical: int = 24):
         d_phys = int(radius_logical * 2 * scale)
         rgn = gdi32.CreateRoundRectRgn(0, 0, w_phys + 1, h_phys + 1, d_phys, d_phys)
         if rgn:
-            user32.SetWindowRgn(hwnd, rgn, True)
+            _set_window_region(hwnd, rgn)
     except Exception:
         pass
 
@@ -464,7 +485,7 @@ class DesktopBridgeAPI:
 
     # ---- 悬浮球拖拽与贴边磁吸 ----
     def set_floating_expanded(self, expanded: bool, restore_dock: bool = True) -> dict:
-        """切换悬浮球窗口的 Win32 物理圆角区域（展开 248px 轮盘 vs 仅保留 56px 灵动球）。"""
+        """切换圆形命中区域：228px 轮盘 / 52px 球及 1.08 倍悬停缩放。"""
         self._ctrl.set_floating_expanded(bool(expanded), restore_dock=bool(restore_dock))
         return {'ok': True, 'expanded': bool(expanded), 'dock_side': self._ctrl.dock_side}
 
@@ -584,6 +605,7 @@ class DesktopController:
         self._docked_y: int | None = None
         self._main_ready = threading.Event()
         self._floating_ready = threading.Event()
+        self._transition_lock = threading.Lock()
 
     def _compute_initial_geometry(self) -> tuple[tuple[int, int, int, int], tuple[int, int]]:
         """计算主窗口与悬浮球的初始逻辑坐标。"""
@@ -668,8 +690,8 @@ class DesktopController:
     def set_floating_expanded(self, expanded: bool, restore_dock: bool = True):
         """
         更新悬浮球窗口的 Win32 GDI 裁剪区域与贴边智能内推避让：
-        - expanded=True：若窗口贴近屏幕边缘 (水平或垂直)，则记录停靠坐标并自动内推，确保 244px 轮盘完整展示不被屏幕/任务栏裁切；
-        - expanded=False：恢复 58×58 中心圆裁剪。若 restore_dock=True 且存在内推记录，5 步平滑插值移回原停靠点；若 restore_dock=False (拖拽开始)，不移动窗口直接清空记录，防止球体跳变脱标。
+        - expanded=True：若窗口贴近屏幕边缘 (水平或垂直)，则记录停靠坐标并自动内推，确保 228px 轮盘完整展示不被屏幕/任务栏裁切；
+        - expanded=False：恢复覆盖球体悬停缩放的中心圆裁剪。若 restore_dock=True 且存在内推记录，5 步平滑插值移回原停靠点；若 restore_dock=False (拖拽开始)，不移动窗口直接清空记录，防止球体跳变脱标。
         """
         if not self.floating_win:
             return
@@ -772,24 +794,26 @@ class DesktopController:
     def switch_to_floating(self):
         """从主工作台最小化收起至贴边悬浮球。"""
         def _do_switch():
+            if not self._transition_lock.acquire(blocking=False):
+                return
             try:
-                if not self.floating_win:
-                    left, top, right, bottom = get_work_area()
-                    float_x = right - 130 - (self.ORB_SIZE // 2) - self.EDGE_MARGIN
-                    float_y = top + int((bottom - top) * 0.22)
-                    self._create_floating_window(float_x, float_y)
-                else:
-                    self.set_floating_expanded(False)
-                    self.floating_win.show()
-                    safe_execute_js(
-                        self.floating_win,
-                        f"window.onFloatingShown && window.onFloatingShown({json.dumps(self.dock_side)});"
-                    )
-                time.sleep(0.04)
+                if self._shutting_down or not self._floating_ready.wait(10):
+                    return
+                if self._shutting_down:
+                    return
+                # Both windows are pre-created; all handlers are installed before start().
+                self.floating_win.show()
+                self.set_floating_expanded(False)
+                safe_execute_js(
+                    self.floating_win,
+                    f"window.onFloatingShown && window.onFloatingShown({json.dumps(self.dock_side)});"
+                )
                 if self.main_win:
                     self.main_win.hide()
             except Exception:
                 pass
+            finally:
+                self._transition_lock.release()
 
         threading.Thread(target=_do_switch, daemon=True).start()
 
@@ -802,19 +826,18 @@ class DesktopController:
         4. 主工作台进入前台后，再平滑隐藏悬浮球，杜绝因隐藏窗口 evaluate_js 引起的死锁。
         """
         def _do_switch():
+            if not self._transition_lock.acquire(blocking=False):
+                return
             try:
-                # 预留 60ms 让 floating_win 的 JS API 调用完成返回值握手
-                time.sleep(0.06)
-
-                if not self.main_win:
-                    (main_x, main_y, main_w, main_h), _ = self._compute_initial_geometry()
-                    self._create_main_window(main_x, main_y, main_w, main_h)
+                if self._shutting_down or not self._main_ready.wait(10):
+                    return
+                if self._shutting_down:
+                    return
+                self.main_win.show()
+                if self.is_main_maximized:
+                    self.main_win.maximize()
                 else:
-                    self.main_win.show()
-                    if self.is_main_maximized:
-                        self.main_win.maximize()
-                    else:
-                        self.main_win.restore()
+                    self.main_win.restore()
 
                 if IS_WIN and self.main_win:
                     try:
@@ -823,9 +846,6 @@ class DesktopController:
                             user32.SetForegroundWindow(int(main_form.Handle.ToInt64()))
                     except Exception:
                         pass
-
-                # 等待主窗口消息循环与 WebView2 渲染管线恢复
-                time.sleep(0.08)
 
                 js_payload = json.dumps({
                     'action': action,
@@ -843,6 +863,8 @@ class DesktopController:
                     self.floating_win.hide()
             except Exception:
                 pass
+            finally:
+                self._transition_lock.release()
 
         threading.Thread(target=_do_switch, daemon=True).start()
 
@@ -872,6 +894,20 @@ class DesktopController:
 
         threading.Thread(target=_do_exit, daemon=True).start()
 
+    def _on_window_closing(self):
+        if self._shutting_down:
+            return True
+        # Route Alt+F4 / OS close through the same unsaved-document prompt as the toolbar.
+        # Never await JavaScript while WinForms is inside FormClosing.
+        main = self.main_win
+        if main is not None and self._main_ready.is_set():
+            def _confirm():
+                main.native.Show()
+                main.native.Activate()
+                safe_execute_js(main, 'window.closeDesktopApp && window.closeDesktopApp();')
+            _on_ui_thread(main.native, _confirm)
+        return False
+
     def _create_floating_window(self, float_x: int, float_y: int):
         import webview
         self.floating_x, self.floating_y = float_x, float_y
@@ -886,13 +922,26 @@ class DesktopController:
             resizable=False,
             frameless=True,
             easy_drag=False,
-            transparent=True,
+            # The GDI region supplies the circular outline. Avoid layered color-key
+            # transparency: WebView2 is visible through it but cannot receive clicks.
+            # transparent=True also auto-shows hidden windows during navigation.
+            transparent=False,
+            hidden=True,
+            shadow=False,
             on_top=True,
-            background_color='#010203',
+            background_color='#10121d',
         )
-        self.floating_win.events.shown += lambda: apply_win32_transparent_rounded_style(self.floating_win, is_floating=True, corner_radius=0)
+        self.floating_win.events.before_show += lambda: apply_win32_transparent_rounded_style(self.floating_win, is_floating=True, corner_radius=0)
+        self.floating_win.events.loaded += self._on_floating_loaded
+        self.floating_win.events.closing += self._on_window_closing
         self.floating_win.events.closed += self.shutdown
         return self.floating_win
+
+    def _on_floating_loaded(self):
+        apply_win32_transparent_rounded_style(self.floating_win, is_floating=True, corner_radius=0)
+        self._floating_ready.set()
+        if self.start_in_floating and not self._shutting_down:
+            self.floating_win.show()
 
     def _create_main_window(self, main_x: int, main_y: int, main_w: int, main_h: int):
         import webview
@@ -910,12 +959,12 @@ class DesktopController:
             transparent=False,
             shadow=True,
             background_color='#0d0e15',
+            hidden=self.start_in_floating,
         )
-        self.main_win.events.shown += lambda: (
-            apply_win32_transparent_rounded_style(self.main_win, is_floating=False, corner_radius=24),
-            self._main_ready.set()
-        )
+        self.main_win.events.before_show += lambda: apply_win32_transparent_rounded_style(self.main_win, is_floating=False, corner_radius=24)
+        self.main_win.events.loaded += self._main_ready.set
         self.main_win.events.resized += lambda w, h: self._on_main_resized(w, h)
+        self.main_win.events.closing += self._on_window_closing
         self.main_win.events.closed += self.shutdown
         return self.main_win
 
@@ -929,20 +978,31 @@ class DesktopController:
         """启动后台 HTTP 服务线程并拉起 pywebview 双窗口协同引擎。"""
         import webview
 
-        # 1. 在后台守护线程启动 ThreadingHTTPServer
-        server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        server_thread.start()
+        # Keep the running thread discoverable if GUI initialization raises. The
+        # browser fallback must join this thread instead of calling serve_forever
+        # a second time on the same HTTPServer.
+        self._ensure_server_thread()
 
         (main_x, main_y, main_w, main_h), (float_x, float_y) = self._compute_initial_geometry()
 
-        # 2. 按需单窗口优先启动：彻底杜绝双窗口并发竞争与未展开悬浮框裸露
-        if self.start_in_floating:
-            self._create_floating_window(float_x, float_y)
-        else:
-            self._create_main_window(main_x, main_y, main_w, main_h)
+        # Register both windows and their handlers before the GUI starts. Dynamic
+        # create_window returns after Show(), so a later shown handler misses it.
+        self._create_main_window(main_x, main_y, main_w, main_h)
+        self._create_floating_window(float_x, float_y)
 
         # 启动 GUI 事件循环
-        webview.start(debug=False)
+        webview.start(debug=False, gui='edgechromium')
+
+    def _ensure_server_thread(self):
+        """Return the server's single desktop HTTP loop, also used by fallback."""
+        thread = getattr(self.server, '_desktop_server_thread', None)
+        if thread is None or not thread.is_alive():
+            thread = threading.Thread(
+                target=self.server.serve_forever, daemon=True, name='mermaid-http',
+            )
+            self.server._desktop_server_thread = thread
+            thread.start()
+        return thread
 
 
 def launch_desktop_app(

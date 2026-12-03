@@ -7,7 +7,7 @@
   --orb-size: 52px;
   --wheel-size: 228px;
   --bg-wheel: #10121d;
-  --border-wheel: rgba(255, 255, 255, 0.16);
+  --border-wheel: rgba(164, 191, 219, 0.42);
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --accent-cyan: #38bdf8;
@@ -29,7 +29,9 @@ html, body {
   width: var(--win-size);
   height: var(--win-size);
   overflow: hidden;
-  background: transparent !important;
+  /* GDI clips the native host to a circle. An opaque page preserves mouse
+     hit-testing for WebView2; a WinForms color-key host would pass clicks through. */
+  background: var(--bg-wheel) !important;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   color: var(--text-primary);
 }
@@ -55,6 +57,7 @@ html, body {
   height: var(--orb-size);
   border-radius: 50%;
   cursor: grab;
+  touch-action: none;
   background: radial-gradient(circle at 35% 30%, #312b62 0%, #171828 75%, #0d0e17 100%);
   border: 1.5px solid rgba(165, 180, 252, 0.4);
   box-shadow:
@@ -79,7 +82,7 @@ html, body {
 
 .orb-trigger.is-dragging {
   cursor: grabbing;
-  transform: scale(1.12);
+  transform: scale(1.08);
   box-shadow:
     0 8px 28px rgba(0, 0, 0, 0.8),
     0 0 28px rgba(99, 102, 241, 0.6);
@@ -125,9 +128,10 @@ html, body {
   height: var(--wheel-size);
   border-radius: 50%;
   background: var(--bg-wheel);
-  border: 1.5px solid var(--border-wheel);
+  border: 1px solid var(--border-wheel);
   box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.25),
+    inset 0 1px 1px rgba(218, 235, 255, 0.24),
+    inset 0 0 0 1px rgba(133, 171, 210, 0.08),
     inset 0 0 28px rgba(99, 102, 241, 0.12);
   transform: scale(0.24) rotate(-35deg);
   opacity: 0;
@@ -268,9 +272,9 @@ html, body {
 /* -------------------------------------------------------------------------- */
 .wheel-ai-overlay {
   position: absolute;
-  left: 12px;
+  left: 20px;
   top: 108px;
-  width: 236px;
+  width: 220px;
   height: 44px;
   background: rgba(10, 11, 20, 0.96);
   border: 1.5px solid rgba(168, 85, 247, 0.65);
@@ -299,6 +303,7 @@ html, body {
 
 .wheel-ai-input {
   flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;

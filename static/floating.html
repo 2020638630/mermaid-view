@@ -131,7 +131,34 @@
       let hoverExpandTimer = null;
       let hoverCollapseTimer = null;
 
-      // 展开 360° 轮盘：先开放 Win32 248px 区域并内推，再播放 0.28s 弹簧绽放
+      // pywebview invokes bridge methods on independent Python threads. Keep
+      // collapse/drag/snap/open requests in order instead of racing region changes.
+      let nativeQueue = Promise.resolve();
+      let pendingMove = null;
+      function callNative(method, ...args) {
+        if (method !== 'move_floating_by') pendingMove = null;
+        if (method === 'move_floating_by' && pendingMove) {
+          pendingMove.args[0] += args[0];
+          pendingMove.args[1] += args[1];
+          return pendingMove.promise;
+        }
+        const move = method === 'move_floating_by' ? { args, promise: null } : null;
+        const request = nativeQueue.then(() => {
+          // Merge high-frequency pointer deltas while a bridge call is in flight.
+          // The final delta stays ahead of snap_to_edge in the same FIFO queue.
+          if (pendingMove === move) pendingMove = null;
+          const api = window.pywebview && window.pywebview.api;
+          return api && api[method] ? api[method](...args) : undefined;
+        });
+        nativeQueue = request.catch(() => {});
+        if (move) {
+          move.promise = nativeQueue;
+          pendingMove = move;
+        }
+        return nativeQueue;
+      }
+
+      // 展开轮盘：原生裁剪对齐 228px CSS 外沿，再播放 0.28s 弹簧绽放
       function expandWheel() {
         clearTimeout(shrinkRgnTimer);
         clearTimeout(hoverCollapseTimer);
@@ -140,7 +167,7 @@
         isExpanded = true;
 
         if (window.pywebview && window.pywebview.api) {
-          window.pywebview.api.set_floating_expanded(true, true).catch(() => {});
+          callNative('set_floating_expanded', true, true);
         }
         stage.classList.add('expanded');
       }
@@ -161,16 +188,16 @@
 
         if (isDragStart) {
           if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.set_floating_expanded(false, false).catch(() => {});
+            callNative('set_floating_expanded', false, false);
           }
         } else if (force) {
           if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.set_floating_expanded(false, true).catch(() => {});
+            callNative('set_floating_expanded', false, true);
           }
         } else {
           shrinkRgnTimer = setTimeout(() => {
             if (!isExpanded && window.pywebview && window.pywebview.api) {
-              window.pywebview.api.set_floating_expanded(false, true).catch(() => {});
+              callNative('set_floating_expanded', false, true);
             }
           }, 230);
         }
@@ -243,7 +270,7 @@
           lastScreenX = e.screenX;
           lastScreenY = e.screenY;
           if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.move_floating_by(dx, dy).catch(() => {});
+            callNative('move_floating_by', dx, dy);
           }
         }
       });
@@ -257,7 +284,7 @@
           isDragging = false;
           // 执行贴边阻尼磁吸
           if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.snap_to_edge().catch(() => {});
+            callNative('snap_to_edge');
           }
         } else {
           // 单击：耗时短且位移小，切换展开/收起
@@ -268,7 +295,12 @@
       }
 
       orbTrigger.addEventListener('pointerup', handlePointerEnd);
-      orbTrigger.addEventListener('pointercancel', handlePointerEnd);
+      orbTrigger.addEventListener('pointercancel', (e) => {
+        if (orbTrigger.hasPointerCapture(e.pointerId)) orbTrigger.releasePointerCapture(e.pointerId);
+        isDragging = false;
+        orbTrigger.classList.remove('is-dragging');
+        collapseWheel(true, true);
+      });
 
       // AI 极速浮层控制
       function showAiOverlay() {
@@ -285,7 +317,7 @@
       function submitQuickAi() {
         const text = aiInput.value.trim();
         if (window.pywebview && window.pywebview.api) {
-          window.pywebview.api.action_quick_ai(text).catch(() => {});
+          callNative('action_quick_ai', text);
         }
         hideAiOverlay();
         collapseWheel(true, false);
@@ -321,7 +353,7 @@
         e.stopPropagation();
         collapseWheel(true, false);
         if (window.pywebview && window.pywebview.api) {
-          window.pywebview.api.action_open_workbench().catch(() => {});
+          callNative('action_open_workbench');
         }
       });
 
@@ -329,7 +361,7 @@
         e.stopPropagation();
         collapseWheel(true, false);
         if (window.pywebview && window.pywebview.api) {
-          window.pywebview.api.action_new_canvas().catch(() => {});
+          callNative('action_new_canvas');
         }
       });
 
@@ -337,14 +369,14 @@
         e.stopPropagation();
         collapseWheel(true, false);
         if (window.pywebview && window.pywebview.api) {
-          window.pywebview.api.action_clipboard_to_diagram().catch(() => {});
+          callNative('action_clipboard_to_diagram');
         }
       });
 
       btnTheme.addEventListener('click', (e) => {
         e.stopPropagation();
         if (window.pywebview && window.pywebview.api) {
-          window.pywebview.api.action_toggle_theme().catch(() => {});
+          callNative('action_toggle_theme');
         }
       });
 
@@ -360,6 +392,11 @@
 
       // 原生通知唤醒入口
       window.onFloatingShown = function (dockSide, theme) {
+        clearTimeout(hoverExpandTimer);
+        clearTimeout(hoverCollapseTimer);
+        clearTimeout(shrinkRgnTimer);
+        isDragging = false;
+        orbTrigger.classList.remove('is-dragging');
         hideAiOverlay();
         collapseWheel(true, false);
         if (theme) syncFloatingTheme(theme);

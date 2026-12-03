@@ -16,6 +16,8 @@ Mermaid Studio Windows 绿色便携包与可执行程序自动化打包脚本。
 """
 
 import argparse
+import hashlib
+from importlib.metadata import distribution
 import os
 import shutil
 import subprocess
@@ -40,6 +42,14 @@ BUILD_DIR = ROOT / 'build'
 ASSETS_DIR = ROOT / 'assets'
 SPEC_FILE = ROOT / 'MermaidStudio.spec'
 PACKAGE_NAME = 'MermaidStudio-Windows-x64'
+DESKTOP_ASSETS = (
+    'pythonnet/runtime/Python.Runtime.dll',
+    'clr_loader/ffi/dlls/amd64/ClrLoader.dll',
+    'webview/lib/Microsoft.Web.WebView2.Core.dll',
+    'webview/lib/Microsoft.Web.WebView2.WinForms.dll',
+    *(f'webview/lib/runtimes/{arch}/native/WebView2Loader.dll'
+      for arch in ('win-arm64', 'win-x64', 'win-x86')),
+)
 
 
 def log(msg: str, tag: str = 'INFO'):
@@ -58,11 +68,18 @@ def log(msg: str, tag: str = 'INFO'):
 def clean_artifacts():
     """安全清理旧构建产物。"""
     log('正在清理历史构建产物...', 'INFO')
-    for d in (BUILD_DIR, DIST_DIR):
+    for d in (BUILD_DIR, DIST_DIR / 'MermaidStudio', DIST_DIR / PACKAGE_NAME):
+        _validate_output_path(d)
         if d.exists():
-            shutil.rmtree(d, ignore_errors=True)
+            shutil.rmtree(d)
             log(f'  已清理目录: {d.name}', 'INFO')
     log('历史产物清理完成。', 'SUCCESS')
+
+
+def _validate_output_path(path: Path):
+    resolved = path.resolve()
+    if resolved == ROOT or not resolved.is_relative_to(ROOT):
+        raise ValueError(f'拒绝清理项目目录以外的路径: {path}')
 
 
 def check_prerequisites():
@@ -104,6 +121,9 @@ def run_pyinstaller(mode: str):
             '--noconfirm',
             '--clean',
             '--onefile',
+            '--windowed',
+            '--noupx',
+            '--specpath', str(BUILD_DIR / 'onefile'),
             '--name', 'MermaidStudio',
             '--icon', str(ASSETS_DIR / 'icon.ico'),
             '--add-data', f'static{os.pathsep}static',
@@ -146,12 +166,21 @@ def run_pyinstaller(mode: str):
     log(f'PyInstaller 构建完成！耗时: {elapsed:.1f} 秒', 'SUCCESS')
 
 
+def validate_desktop_bundle(source_dir: Path):
+    missing = [asset for asset in DESKTOP_ASSETS if not (source_dir / '_internal' / asset).is_file()]
+    if missing:
+        raise RuntimeError('桌面依赖不完整，拒绝发布: ' + ', '.join(missing))
+
+
 def assemble_package(mode: str) -> Path:
     """组装最终绿色分发包。"""
     log('组装 Windows 绿色便携分发包...', 'INFO')
+    if mode == 'onedir':
+        validate_desktop_bundle(DIST_DIR / 'MermaidStudio')
     dest_dir = DIST_DIR / PACKAGE_NAME
     if dest_dir.exists():
-        shutil.rmtree(dest_dir, ignore_errors=True)
+        _validate_output_path(dest_dir)
+        shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     if mode == 'onedir':
@@ -174,6 +203,7 @@ def assemble_package(mode: str) -> Path:
         'register_context_menu.bat',
         'unregister_context_menu.bat',
         'demo.md',
+        'RELEASE_NOTES.md',
     ]
     for fn in aux_files:
         src = ROOT / fn
@@ -188,11 +218,31 @@ def assemble_package(mode: str) -> Path:
         shutil.copy2(doc_file, dest_dir / 'RELEASE_WINDOWS.md')
         log('  [+] 包含说明: RELEASE_WINDOWS.md (使用说明.md)', 'INFO')
 
+    (dest_dir / '开始使用.txt').write_text(
+        'Mermaid Studio Windows 便携版\n\n'
+        '请先完整解压此文件夹，再双击 MermaidStudio.exe。\n'
+        '无需安装 Python；请保留 _internal 文件夹，不要只分享 EXE。\n'
+        '原生桌面界面需要 Microsoft Edge WebView2 Runtime 和 .NET Framework 4.8。\n'
+        '缺少桌面组件时自动使用系统浏览器。\n'
+        'AI 功能需在设置中填写自己的服务地址、模型和密钥；本包不含私人配置。\n'
+        '详细用法请查看 使用说明.md。\n', encoding='utf-8-sig')
+
     # 复制 assets 目录
     dest_assets = dest_dir / 'assets'
     if not dest_assets.exists() and ASSETS_DIR.exists():
         shutil.copytree(ASSETS_DIR, dest_assets)
         log('  [+] 包含资产: assets/', 'INFO')
+
+    license_dir = dest_dir / 'third_party_licenses'
+    license_dir.mkdir(exist_ok=True)
+    python_license = Path(sys.base_prefix) / 'LICENSE.txt'
+    if python_license.exists():
+        shutil.copy2(python_license, license_dir / 'Python-LICENSE.txt')
+    for name in ('pywebview', 'pythonnet', 'clr_loader', 'bottle', 'cffi', 'pycparser', 'typing_extensions'):
+        dependency = distribution(name)
+        for item in dependency.files or []:
+            if item.name.lower().startswith(('license', 'copying')):
+                shutil.copy2(dependency.locate_file(item), license_dir / f'{name}-{item.name}.txt')
 
     log(f'绿色分发包目录已组装就绪: {dest_dir}', 'SUCCESS')
     return dest_dir
@@ -213,6 +263,12 @@ def create_zip_archive(target_dir: Path) -> Path:
 
     size_mb = zip_path.stat().st_size / (1024 * 1024)
     log(f'ZIP 压缩归档完成: {zip_path.name} (大小: {size_mb:.2f} MB)', 'SUCCESS')
+    checksum = hashlib.sha256()
+    with zip_path.open('rb') as archive:
+        for chunk in iter(lambda: archive.read(1024 * 1024), b''):
+            checksum.update(chunk)
+    digest = checksum.hexdigest()
+    zip_path.with_suffix('.zip.sha256').write_text(f'{digest}  {zip_path.name}\n', encoding='ascii')
     return zip_path
 
 

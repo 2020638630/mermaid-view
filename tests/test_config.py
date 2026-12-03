@@ -3,6 +3,8 @@ config 单元测试：测试多线程高并发下配置加载、保存的原子�
 """
 
 import concurrent.futures
+import copy
+import json
 import shutil
 import tempfile
 import unittest
@@ -15,12 +17,29 @@ class TestConfigConcurrency(unittest.TestCase):
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
         self.config_path = Path(self.test_dir) / 'test_config.json'
-        initial = cfg_module.load()
+        initial = copy.deepcopy(cfg_module.DEFAULTS)
         initial['ai']['model'] = 'test-init'
         cfg_module.save(initial, self.config_path)
 
     def tearDown(self):
         shutil.rmtree(self.test_dir, ignore_errors=True)
+
+    def test_non_object_json_uses_independent_defaults(self):
+        for value in ([], ['ai'], 'text', 42, True, None):
+            with self.subTest(value=value):
+                self.config_path.write_text(json.dumps(value), encoding='utf-8')
+                loaded = cfg_module.load(self.config_path)
+                self.assertEqual(loaded, cfg_module.DEFAULTS)
+                loaded['ai']['model'] = 'changed'
+                self.assertEqual(cfg_module.load(self.config_path), cfg_module.DEFAULTS)
+
+    def test_partial_config_preserves_defaults(self):
+        self.config_path.write_text(json.dumps({'ai': {'model': 'custom'}, 'recent': ['demo.md']}), encoding='utf-8')
+        loaded = cfg_module.load(self.config_path)
+        self.assertEqual(loaded['ai']['model'], 'custom')
+        self.assertEqual(loaded['ai']['timeout_s'], cfg_module.DEFAULTS['ai']['timeout_s'])
+        self.assertEqual(loaded['file'], cfg_module.DEFAULTS['file'])
+        self.assertEqual(loaded['recent'], ['demo.md'])
 
     def test_concurrent_read_and_write(self):
         errors = []

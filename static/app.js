@@ -47,6 +47,8 @@ const MERMAID_THEMES = ['default', 'dark', 'neutral', 'forest'];
 const state = {
   currentFile: null,       // 当前打开的文件绝对路径
   currentMtime: null,      // 当前文件的服务端 mtime
+  documentId: 0,          // 每次切换文档递增，防止异步响应修改另一份文档
+  saving: false,
   isDirty: false,          // 本地是否有未保存修改
   externalConflict: false, // 是否检测到外部修改冲突
   autoRender: true,        // 是否开启实时防抖渲染
@@ -140,6 +142,13 @@ const el = {
 
 // 待应用的语法修复暂存、错误块缓存、渲染版本号与当前渲染的图表源码
 let pendingFixedMarkdown = null;
+let pendingFixedSource = null;
+let aiRepairTarget = null;
+let aiResultTarget = null;
+let aiSessionVersion = 0;
+let aiRequestVersion = 0;
+let aiPreviewVersion = 0;
+let currentOpenSeq = 0;
 const errorBlockCache = new Map();
 let currentRenderSeq = 0;
 let renderCodes = [];
@@ -557,12 +566,73 @@ function cleanupMermaidTemp() {
   document.querySelectorAll('div[id^="dmermaid-"]').forEach(d => d.remove());
 }
 
+// SVG 的几何包围盒不包含描边、箭头和阴影；与原 viewBox 取并集后再留安全边距。
+function calculateExportBounds(viewBox, contentBox, padding = 24) {
+  const boxes = [viewBox, contentBox].filter(b => b &&
+    [b.x, b.y, b.width, b.height].every(Number.isFinite) && b.width > 0 && b.height > 0);
+  if (!boxes.length) throw new Error('无法确定图表导出尺寸');
+  const left = Math.min(...boxes.map(b => b.x));
+  const top = Math.min(...boxes.map(b => b.y));
+  const right = Math.max(...boxes.map(b => b.x + b.width));
+  const bottom = Math.max(...boxes.map(b => b.y + b.height));
+  return {x: left - padding, y: top - padding,
+    width: right - left + padding * 2, height: bottom - top + padding * 2};
+}
+
+async function fitSvgExportBounds(svgEl) {
+  const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+  const original = vb && vb.width > 0 && vb.height > 0
+    ? {x: vb.x, y: vb.y, width: vb.width, height: vb.height}
+    : {x: 0, y: 0, width: parseFloat(svgEl.getAttribute('width')) || 800,
+      height: parseFloat(svgEl.getAttribute('height')) || 600};
+  // 保留字体声明，移除仅服务于网页自适应的尺寸限制。
+  svgEl.style.removeProperty('max-width');
+  svgEl.style.removeProperty('width');
+  svgEl.style.removeProperty('height');
+  svgEl.setAttribute('width', String(original.width));
+  svgEl.setAttribute('height', String(original.height));
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;';
+  const measured = document.importNode(svgEl, true);
+  host.appendChild(measured);
+  document.body.appendChild(host);
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const box = measured.getBBox();
+    let padding = 24;
+    measured.querySelectorAll('path,rect,circle,ellipse,line,polyline,polygon,text').forEach(node => {
+      if (node.closest('defs')) return;
+      const stroke = parseFloat(getComputedStyle(node).strokeWidth) || 0;
+      padding = Math.max(padding, stroke * 2);
+    });
+    measured.querySelectorAll('marker').forEach(marker => {
+      const extent = Math.max(parseFloat(marker.getAttribute('markerWidth')) || 0,
+        parseFloat(marker.getAttribute('markerHeight')) || 0);
+      padding = Math.max(padding, extent * 3);
+    });
+    measured.querySelectorAll('feGaussianBlur,feDropShadow').forEach(effect => {
+      const blur = Math.max(...(effect.getAttribute('stdDeviation') || '0').split(/[ ,]+/).map(Number));
+      const offset = Math.max(Math.abs(parseFloat(effect.getAttribute('dx')) || 0),
+        Math.abs(parseFloat(effect.getAttribute('dy')) || 0));
+      if (Number.isFinite(blur)) padding = Math.max(padding, blur * 3 + offset + 4);
+    });
+    const bounds = calculateExportBounds(original, box, padding);
+    svgEl.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
+    svgEl.setAttribute('width', String(bounds.width));
+    svgEl.setAttribute('height', String(bounds.height));
+    return bounds;
+  } finally {
+    host.remove();
+  }
+}
+
 /**
  * 生成可直接分发的独立 SVG 文本。
  * 优先用原始源码关闭 htmlLabels 离屏重渲（foreignObject 在外部编辑器中兼容性差），
  * 失败时回退为序列化画布上现有的 SVG 节点。
  */
 async function buildStandaloneSvg() {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const pres = [...el.preview.querySelectorAll('pre.mermaid')];
   const svgIdx = pres.findIndex(p => p.querySelector('svg'));
   if (svgIdx === -1) {
@@ -578,9 +648,10 @@ async function buildStandaloneSvg() {
     if (node) svgText = new XMLSerializer().serializeToString(node);
   } else if (typeof code === 'string' && typeof mermaid !== 'undefined') {
     const directive =
-      "%%{init: {'flowchart': {'htmlLabels': false}, 'class': {'htmlLabels': false}, 'er': {'htmlLabels': false}}}%%\n";
+      "%%{init: {'htmlLabels': false, 'flowchart': {'htmlLabels': false}, 'class': {'htmlLabels': false}, 'er': {'htmlLabels': false}}}%%\n";
     try {
-      const { svg } = await mermaid.render('mv-export-' + Date.now(), directive + code);
+      // 最后一个 init 指令生效，避免原图的 htmlLabels:true 覆盖导出配置。
+      const { svg } = await mermaid.render('mv-export-' + Date.now(), code + '\n' + directive);
       svgText = svg;
     } catch (err) {
       console.warn('[Export] 离屏重渲失败，回退为画布内 SVG:', err);
@@ -600,12 +671,9 @@ async function buildStandaloneSvg() {
     return null;
   }
   svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
-  if (vb && vb.width && vb.height) {
-    svgEl.setAttribute('width', String(vb.width));
-    svgEl.setAttribute('height', String(vb.height));
+  if (svgEl.querySelector('foreignObject')) {
+    showToast('图表含 HTML 标签，部分外部软件可能无法显示；建议简化标签后再导出', 'warn');
   }
-  svgEl.removeAttribute('style');
   if (isDarkCanvasTheme()) {
     const styleEl = doc.createElementNS('http://www.w3.org/2000/svg', 'style');
     styleEl.textContent = `
@@ -619,10 +687,17 @@ async function buildStandaloneSvg() {
     `;
     svgEl.insertBefore(styleEl, svgEl.firstChild);
   }
+  let bounds;
+  try {
+    bounds = await fitSvgExportBounds(svgEl);
+  } catch (err) {
+    showToast('导出尺寸计算失败: ' + err.message, 'error');
+    return null;
+  }
   return {
     text: '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svgEl),
-    width: vb ? vb.width : 0,
-    height: vb ? vb.height : 0,
+    width: bounds.width,
+    height: bounds.height,
     index: svgIdx,
     total: pres.length,
   };
@@ -932,7 +1007,10 @@ function loadPreferences() {
   if (lineContrast && el.previewViewport) {
     el.previewViewport.classList.add('high-contrast-lines');
     const ctBtn = document.getElementById('ctLineContrast');
-    if (ctBtn) ctBtn.classList.add('active');
+    if (ctBtn) {
+      ctBtn.classList.add('active');
+      ctBtn.setAttribute('aria-pressed', 'true');
+    }
   }
 
   const savedH = parseFloat(localStorage.getItem(lsKey('splitH')));
@@ -945,9 +1023,12 @@ window.toggleLineContrast = function() {
   if (!el.previewViewport) return;
   const active = el.previewViewport.classList.toggle('high-contrast-lines');
   const ctBtn = document.getElementById('ctLineContrast');
-  if (ctBtn) ctBtn.classList.toggle('active', active);
+  if (ctBtn) {
+    ctBtn.classList.toggle('active', active);
+    ctBtn.setAttribute('aria-pressed', String(active));
+  }
   localStorage.setItem(lsKey('lineContrast'), active ? '1' : '0');
-  showToast(active ? '已开启「连线霓虹微光」高亮模式' : '已恢复标准石板银白高对比连线', 'info', 1800);
+  showToast(active ? '连线高亮已开启' : '连线高亮已关闭', 'info');
 };
 
 const VALID_APP_THEMES = ['system', 'dark', 'light', 'blueprint', 'slate'];
@@ -1174,7 +1255,23 @@ function markDirty(dirty = true) {
   updateFileBadge();
 }
 
-async function openFile(filePath) {
+function confirmDiscardChanges() {
+  return !state.isDirty || confirm('当前内容尚未保存，继续将放弃这些修改。确认继续？');
+}
+
+function editorFileContent(path, text) {
+  if (!/\.mmd$/i.test(path)) return text;
+  const block = text.match(/^\s*```(?:mermaid|mmd)\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
+  if (block && !/^\s*```/m.test(block[1])) return block[1] + '\n';
+  if (/^\s*```/m.test(text)) throw new Error('.mmd 只支持单个图表，请将完整文档另存为 .md');
+  return text;
+}
+
+async function openFile(filePath, discardConfirmed = false) {
+  if (!discardConfirmed && !confirmDiscardChanges()) return false;
+  const before = el.editor.value;
+  const documentId = state.documentId;
+  const seq = ++currentOpenSeq;
   try {
     const res = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`);
     const data = await res.json();
@@ -1182,7 +1279,13 @@ async function openFile(filePath) {
       showToast(`无法打开文件: ${data.error}`, 'error');
       return;
     }
+    if (seq !== currentOpenSeq || state.documentId !== documentId) return false;
+    if (el.editor.value !== before) {
+      showToast('打开期间内容已更改，请保存后重新打开', 'warn');
+      return false;
+    }
 
+    state.documentId++;
     state.currentFile = data.path;
     state.currentMtime = data.mtime;
     state.isDirty = false;
@@ -1202,32 +1305,36 @@ async function openFile(filePath) {
     triggerRender();
     runLint();
     showToast(`已打开 ${data.path.split(/[/\\]/).pop()}`, 'success', 1800);
+    return true;
   } catch (err) {
     showToast(`网络请求异常: ${err.message}`, 'error');
   }
 }
 
 async function saveFile(force = false) {
+  if (state.saving) return;
   if (!state.currentFile) {
     // 尚未关联文件时弹出另存为浏览器
     openBrowseModal(true);
     return;
   }
 
-  const payload = {
-    path: state.currentFile,
-    content: el.editor.value,
-    base_mtime: force ? null : state.currentMtime,
-    force: !!force,
-  };
-
+  const filePath = state.currentFile;
+  const documentId = state.documentId;
+  const text = el.editor.value;
+  state.saving = true;
   try {
+    const payload = {
+      path: filePath, content: editorFileContent(filePath, text),
+      base_mtime: force ? null : state.currentMtime, force: !!force,
+    };
     const res = await fetch('/api/file', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
+    if (state.documentId !== documentId || state.currentFile !== filePath) return;
 
     if (data.conflict) {
       state.externalConflict = true;
@@ -1242,27 +1349,32 @@ async function saveFile(force = false) {
     }
 
     state.currentMtime = data.mtime;
-    markDirty(false);
+    markDirty(el.editor.value !== text);
     state.externalConflict = false;
     el.conflictBar.classList.remove('active');
     showToast(force ? '已强制覆盖并保存文件' : '已保存至本地文件', 'success');
   } catch (err) {
     showToast(`保存异常: ${err.message}`, 'error');
+  } finally {
+    state.saving = false;
   }
 }
 
 function startWatchPoll() {
   if (state.watchTimer) clearInterval(state.watchTimer);
   state.watchTimer = setInterval(async () => {
-    if (!el.autoWatchCheck.checked || !state.currentFile || state.externalConflict) return;
+    if (!el.autoWatchCheck.checked || !state.currentFile || state.externalConflict || state.saving) return;
 
     try {
-      const res = await fetch(`/api/file/stat?path=${encodeURIComponent(state.currentFile)}`);
+      const path = state.currentFile;
+      const documentId = state.documentId;
+      const res = await fetch(`/api/file/stat?path=${encodeURIComponent(path)}`);
       const data = await res.json();
+      if (state.currentFile !== path || state.documentId !== documentId || state.saving) return;
       if (!data.exists) return;
 
       // 比对 mtime
-      if (state.currentMtime && Math.abs(data.mtime - state.currentMtime) > 0.5) {
+      if (state.currentMtime !== null && data.mtime !== state.currentMtime) {
         if (!state.isDirty) {
           // 编辑器无未保存修改时，静默自动重载
           await openFile(state.currentFile);
@@ -1282,7 +1394,7 @@ function startWatchPoll() {
 // 冲突条响应
 function reloadExternalFile() {
   if (confirm('重新加载将覆盖当前编辑器中未保存的内容，确认继续？')) {
-    openFile(state.currentFile);
+    openFile(state.currentFile, true);
   }
 }
 
@@ -1327,11 +1439,16 @@ async function openBrowseModal(isSaveAs = false) {
 }
 
 async function confirmSaveAs() {
+  if (state.saving) return;
   const input = document.getElementById('saveAsFileName');
   let filename = (input ? input.value : '').trim();
   if (!filename) {
     showToast('请输入要保存的文件名', 'warn');
     if (input) input.focus();
+    return;
+  }
+  if (/[\\/]/.test(filename) || filename === '.' || filename === '..') {
+    showToast('请输入文件名，不要包含目录路径', 'warn');
     return;
   }
 
@@ -1350,19 +1467,26 @@ async function confirmSaveAs() {
     ? `${state.browseCurrentDir}${filename}`
     : `${state.browseCurrentDir}${separator}${filename}`;
 
-  const payload = {
-    path: fullPath,
-    content: el.editor.value,
-    force: true,
-  };
-
+  const text = el.editor.value;
+  const documentId = state.documentId;
+  state.saving = true;
   try {
-    const res = await fetch('/api/file', {
+    const payload = {path: fullPath, content: editorFileContent(fullPath, text), force: false};
+    const write = async () => fetch('/api/file', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    let res = await write();
+    let data = await res.json();
+    if (state.documentId !== documentId) return;
+    if (data.conflict) {
+      if (!confirm(`“${filename}”已存在，确认覆盖？`)) return;
+      payload.force = true;
+      res = await write();
+      data = await res.json();
+      if (state.documentId !== documentId) return;
+    }
     if (data.error) {
       showToast(`另存为失败: ${data.error}`, 'error');
       return;
@@ -1371,13 +1495,15 @@ async function confirmSaveAs() {
     closeModal('browseModal');
     state.currentFile = data.path;
     state.currentMtime = data.mtime;
-    markDirty(false);
+    markDirty(el.editor.value !== text);
     state.externalConflict = false;
     if (el.conflictBar) el.conflictBar.classList.remove('active');
     updateFileBadge();
     showToast(`文件已成功另存为: ${filename}`, 'success');
   } catch (err) {
     showToast(`另存为异常: ${err.message}`, 'error');
+  } finally {
+    state.saving = false;
   }
 }
 
@@ -1477,6 +1603,9 @@ function triggerRender() {
 
 async function renderPreview() {
   const md = el.editor.value;
+  const documentId = state.documentId;
+  const seq = ++currentRenderSeq;
+  errorBlockCache.clear();
   const t0 = performance.now();
   setEngineStatus('busy', '渲染中…');
 
@@ -1489,8 +1618,6 @@ async function renderPreview() {
   }
 
   // 递增当前渲染版本序列号，废弃所有更早启动但尚未完成的异步渲染循环
-  const seq = ++currentRenderSeq;
-
   try {
     let controller = null;
     let timerId = null;
@@ -1574,7 +1701,8 @@ async function renderPreview() {
         if (seq !== currentRenderSeq) return;
         failed++;
         const rawErrMsg = err && err.message ? err.message : String(err);
-        errorBlockCache.set(blockIdx, { code, errMsg: rawErrMsg });
+        errorBlockCache.set(blockIdx, { code, errMsg: rawErrMsg, source: md,
+          documentId, block: (data.blocks || [])[blockIdx] });
         const friendlyInfo = formatFriendlyMermaidError(rawErrMsg);
 
         // 清理失败时产生的临时节点
@@ -1672,7 +1800,7 @@ async function runLint() {
     const data = await res.json();
     if (data.error) return;
 
-    renderDiagnostics(data.blocks || []);
+    if (md === el.editor.value) renderDiagnostics(data.blocks || []);
   } catch (e) {
     console.warn('语法检查请求异常:', e);
     renderDiagnostics([]);
@@ -1722,6 +1850,7 @@ function locateEditorBlock(blockIndex) {
 
 async function requestAutoFix() {
   const md = el.editor.value;
+  const documentId = state.documentId;
   try {
     const res = await fetch('/api/lint', {
       method: 'POST',
@@ -1729,6 +1858,10 @@ async function requestAutoFix() {
       body: JSON.stringify({ markdown: md, fix: true }),
     });
     const data = await res.json();
+    if (state.documentId !== documentId || el.editor.value !== md) {
+      showToast('文档已变化，请重新检查后修复', 'warn');
+      return;
+    }
     if (data.error) {
       showToast(data.error, 'error');
       return;
@@ -1740,6 +1873,7 @@ async function requestAutoFix() {
     }
 
     pendingFixedMarkdown = data.fixed_markdown;
+    pendingFixedSource = {text: md, documentId};
     el.fixDiffBefore.textContent = md;
     el.fixDiffAfter.textContent = data.fixed_markdown;
     el.fixAppliedList.innerHTML = data.applied.map(a =>
@@ -1754,6 +1888,11 @@ async function requestAutoFix() {
 
 function applyPendingFix() {
   if (pendingFixedMarkdown !== null) {
+    if (!pendingFixedSource || pendingFixedSource.documentId !== state.documentId || pendingFixedSource.text !== el.editor.value) {
+      closeModal('fixModal');
+      showToast('文档已变化，请重新检查后修复', 'warn');
+      return;
+    }
     el.editor.value = pendingFixedMarkdown;
     markDirty(true);
     closeModal('fixModal');
@@ -1769,6 +1908,10 @@ function applyPendingFix() {
 // 13. AI 生成与自愈重试环
 // ==========================================
 function openAiModal() {
+  aiSessionVersion++;
+  aiPreviewVersion++;
+  aiRepairTarget = null;
+  aiResultTarget = null;
   el.aiPrompt.value = '';
   el.aiResultWrap.style.display = 'none';
   el.aiStatus.textContent = '';
@@ -1778,15 +1921,24 @@ function openAiModal() {
   delete el.aiModal.dataset.currentCode;
   delete el.aiModal.dataset.errorContext;
   el.aiModal.classList.add('active');
+  if (window.FishboneLibrary) FishboneLibrary.configureAi();
 }
 
 function handleAiRepairClick(blockIdx) {
   const cached = errorBlockCache.get(blockIdx);
   if (!cached) return;
+  if (cached.source !== el.editor.value || cached.documentId !== state.documentId || !cached.block) {
+    showToast('文档已变化，请重新渲染后选择修复', 'warn');
+    return;
+  }
+  aiRepairTarget = cached;
   openAiRepairForBlock(blockIdx, cached.code, cached.errMsg);
 }
 
 function openAiRepairForBlock(blockIdx, code, errContext) {
+  aiSessionVersion++;
+  aiPreviewVersion++;
+  aiResultTarget = null;
   el.aiPrompt.value = '修复该图表的语法错误并优化排版';
   el.aiModal.dataset.mode = 'repair';
   el.aiModal.dataset.currentCode = code;
@@ -1797,15 +1949,22 @@ function openAiRepairForBlock(blockIdx, code, errContext) {
   el.aiStatus.textContent = `已载入图表 #${blockIdx + 1} 报错上下文，点击下方按钮开始修复。`;
   el.aiInsertBtn.style.display = 'none';
   el.aiModal.classList.add('active');
+  if (window.FishboneLibrary) FishboneLibrary.syncAiType();
 }
 
 /**
  * 核心：调用 AI 并进入【自愈重试环】
  */
 async function triggerAiGenerate() {
+  const sessionVersion = aiSessionVersion;
+  const requestVersion = ++aiRequestVersion;
+  const repairTarget = aiRepairTarget;
+  const isCurrent = () => sessionVersion === aiSessionVersion && requestVersion === aiRequestVersion;
   const mode = el.aiModal.dataset.mode || 'generate';
   const prompt = el.aiPrompt.value.trim();
   const diagramType = el.aiType.value;
+  const fishboneTemplateId = diagramType === 'fishbone'
+    ? (document.getElementById('aiFishboneTemplate').value || '') : '';
   const currentCode = el.aiModal.dataset.currentCode || '';
   const errorContext = el.aiModal.dataset.errorContext || '';
 
@@ -1837,6 +1996,7 @@ async function triggerAiGenerate() {
         diagram_type: diagramType,
         current_code: isRetry ? codeCandidate : currentCode,
         error_context: isRetry ? lastError : errorContext,
+        fishbone_template_id: fishboneTemplateId,
       };
 
       const res = await fetch('/api/generate', {
@@ -1845,6 +2005,7 @@ async function triggerAiGenerate() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
+      if (!isCurrent()) return;
 
       if (data.error) {
         el.aiStatus.textContent = `❌ ${data.error}`;
@@ -1865,19 +2026,22 @@ async function triggerAiGenerate() {
         } else if (typeof mermaid !== 'undefined' && mermaid.parse) {
           await mermaid.parse(codeCandidate);
         }
+        if (!isCurrent()) return;
         // 校验通过！跳出循环
         el.aiStatus.textContent = `🎉 生成成功！${isRetry ? `(已通过 ${attempt - 1} 次自愈纠错)` : ''}`;
         showToast('AI 生成完成并通过语法校验', 'success');
         break;
       } catch (parseErr) {
+        if (!isCurrent()) return;
         lastError = parseErr && parseErr.message ? parseErr.message : String(parseErr);
         console.warn(`[Self-Healing] Candidate parse failed on attempt ${attempt}:`, lastError);
-        if (attempt >= maxAttempts) {
-          el.aiStatus.textContent = `⚠ 经历 ${maxAttempts} 次尝试，仍存在语法警告，可手动微调。`;
+        if (attempt > maxAttempts) {
+          el.aiStatus.textContent = `⚠ 自动修复 ${maxAttempts} 次后仍存在语法警告，可手动微调。`;
           showToast('AI 结果仍存在语法问题，可手动微调', 'warn');
         }
       }
     } catch (netErr) {
+      if (!isCurrent()) return;
       el.aiStatus.textContent = `❌ 网络连接失败: ${netErr.message}`;
       showToast('网络连接失败: ' + netErr.message, 'error');
       return;
@@ -1885,6 +2049,8 @@ async function triggerAiGenerate() {
   }
 
   // 展示生成结果与即时预览
+  if (!isCurrent()) return;
+  aiResultTarget = repairTarget;
   el.aiResultCode.value = codeCandidate;
   el.aiResultWrap.style.display = 'flex';
   el.aiInsertBtn.style.display = 'inline-flex';
@@ -1894,6 +2060,8 @@ async function triggerAiGenerate() {
 }
 
 async function renderAiPreview(code) {
+  const version = ++aiPreviewVersion;
+  const sessionVersion = aiSessionVersion;
   el.aiPreview.innerHTML = '<span style="color:#888;">正在渲染预览...</span>';
   if (!code || !code.trim()) {
     el.aiPreview.innerHTML = '<span style="color:#888;">暂无图表内容</span>';
@@ -1922,9 +2090,11 @@ async function renderAiPreview(code) {
   try {
     const id = `mermaid-ai-preview-${Date.now()}`;
     const { svg } = await mermaid.render(id, cleanCode);
+    if (version !== aiPreviewVersion || sessionVersion !== aiSessionVersion) return;
     el.aiPreview.innerHTML = svg;
     cleanupMermaidTemp();
   } catch (e) {
+    if (version !== aiPreviewVersion || sessionVersion !== aiSessionVersion) return;
     el.aiPreview.innerHTML = `<div class="mermaid-error-card">预览失败: ${escapeHtml(e.message)}</div>`;
     cleanupMermaidTemp();
   }
@@ -1935,18 +2105,20 @@ function findEnclosingCodeBlock(text, cursorPos) {
   let offset = 0;
   let inBlock = false;
   let blockStart = 0;
+  let fence = '';
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const isFence = line.trim().startsWith('```');
+    const match = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
     const lineStart = offset;
     const lineEnd = offset + line.length;
 
-    if (isFence) {
+    if (match) {
       if (!inBlock) {
         inBlock = true;
         blockStart = lineStart;
-      } else {
+        fence = match[1];
+      } else if (match[1][0] === fence[0] && match[1].length >= fence.length && !match[2].trim()) {
         inBlock = false;
         // 若光标落在已有代码块内部（从起点围栏到闭合围栏）
         if (cursorPos >= blockStart && cursorPos <= lineEnd) {
@@ -1961,6 +2133,10 @@ function findEnclosingCodeBlock(text, cursorPos) {
     }
     offset = lineEnd + 1;
   }
+  if (inBlock && cursorPos >= blockStart) {
+    return {startOffset: blockStart, endOffset: text.length,
+      insertAfterOffset: text.length, closingFence: fence};
+  }
   return null;
 }
 
@@ -1970,27 +2146,19 @@ function insertAiResult() {
 
   const mode = el.aiModal.dataset.mode;
   if (mode === 'repair' && el.aiModal.dataset.blockIdx !== undefined) {
-    // 替换指定块
-    const currentCode = el.aiModal.dataset.currentCode;
-    if (el.editor.value.includes(currentCode)) {
-      el.editor.value = el.editor.value.replace(currentCode, code);
-    } else {
-      el.editor.value += `\n\n\`\`\`mermaid\n${code}\n\`\`\`\n`;
+    if (!aiResultTarget || aiResultTarget.source !== el.editor.value || aiResultTarget.documentId !== state.documentId) {
+      showToast('原文已变化，请重新选择需要修复的图表', 'warn');
+      return;
     }
+    const lines = el.editor.value.split('\n');
+    const block = aiResultTarget.block;
+    lines.splice(block.code_start_line - 1, block.end_line - block.code_start_line, ...code.split('\n'));
+    el.editor.value = lines.join('\n');
   } else {
-    // 智能防嵌套插入：光标若在已有代码块内，自动跳出并追加在其后，防止劈裂损坏原图表
-    const text = el.editor.value;
-    let start = el.editor.selectionStart ?? text.length;
-    let end = el.editor.selectionEnd ?? text.length;
-
-    const enclosing = findEnclosingCodeBlock(text, start);
-    if (enclosing) {
-      start = enclosing.insertAfterOffset;
-      end = enclosing.insertAfterOffset;
-    }
-
-    const insertSnippet = `\n\n\`\`\`mermaid\n${code}\n\`\`\`\n`;
-    el.editor.value = text.slice(0, start) + insertSnippet + text.slice(end);
+    insertDiagramAtCursor(code);
+    closeModal('aiModal');
+    showToast('已插入生成图表', 'success');
+    return;
   }
 
   markDirty(true);
@@ -2000,6 +2168,23 @@ function insertAiResult() {
   triggerRender();
   runLint();
   showToast('已插入生成图表', 'success');
+}
+
+function insertDiagramAtCursor(code) {
+  const text = el.editor.value;
+  let start = el.editor.selectionStart ?? text.length;
+  let end = el.editor.selectionEnd ?? text.length;
+  const enclosing = findEnclosingCodeBlock(text, start);
+  if (enclosing) start = end = enclosing.insertAfterOffset;
+  const closeIncomplete = enclosing && enclosing.closingFence ? `\n${enclosing.closingFence}\n` : '';
+  const snippet = closeIncomplete + `\n\n\`\`\`mermaid\n${code}\n\`\`\`\n`;
+  el.editor.value = text.slice(0, start) + snippet + text.slice(end);
+  el.editor.selectionStart = el.editor.selectionEnd = start + snippet.length;
+  markDirty(true);
+  updateEditorStats();
+  scheduleMeasure(true);
+  triggerRender();
+  runLint();
 }
 
 // ==========================================
@@ -2058,6 +2243,7 @@ async function saveSettings(closeOnSave = true) {
       }
       return true;
     }
+    showToast('保存设置失败: ' + (data.error || `HTTP ${res.status}`), 'error');
     return false;
   } catch (e) {
     showToast('保存设置失败: ' + e.message, 'error');
@@ -2097,6 +2283,11 @@ async function testAiConnection() {
 // 15. 快捷键、全局事件与初始化
 // ==========================================
 function closeModal(modalId) {
+  if (modalId === 'aiModal') {
+    aiSessionVersion++;
+    aiPreviewVersion++;
+    aiResultTarget = null;
+  }
   document.getElementById(modalId).classList.remove('active');
 }
 
@@ -2131,7 +2322,7 @@ function closeTopOverlay() {
     return;
   }
   const open = [...document.querySelectorAll('.modal-overlay.active')].pop();
-  if (open) open.classList.remove('active');
+  if (open) closeModal(open.id);
 }
 
 function escapeHtml(s) {
@@ -2164,7 +2355,7 @@ function handleEditorChange(e) {
 
 function bindGlobalEvents() {
   // 编辑器全事件监听（input、keyup撤销、paste粘贴、cut剪切全覆盖）
-  ['input', 'keyup', 'paste', 'cut'].forEach(evt => {
+  ['input'].forEach(evt => {
     el.editor.addEventListener(evt, handleEditorChange);
   });
 
@@ -2277,9 +2468,19 @@ function bindGlobalEvents() {
     document.body.classList.remove('drag-hover');
     const file = e.dataTransfer.files[0];
     if (file) {
+      if (!confirmDiscardChanges()) return;
+      const before = el.editor.value;
+      const documentId = state.documentId;
       const reader = new FileReader();
       reader.onload = (evt) => {
-        el.editor.value = evt.target.result;
+        if (state.documentId !== documentId || el.editor.value !== before) {
+          showToast('读取期间内容已变化，请重新拖入文件', 'warn');
+          return;
+        }
+        let content = evt.target.result;
+        if (/\.mmd$/i.test(file.name) && !/^\s*```/m.test(content)) content = '```mermaid\n' + content + '\n```';
+        state.documentId++;
+        el.editor.value = content;
         state.currentFile = null;
         markDirty(true);
         updateFileBadge();
@@ -2398,7 +2599,8 @@ window.toggleDesktopMaximize = function() {
 };
 
 window.closeDesktopApp = function() {
-  state.isDirty = false; // 关闭原生桌面应用前清空 dirty 标记，防止触发 beforeunload 阻塞弹窗导致卡死
+  if (!confirmDiscardChanges()) return;
+  state.isDirty = false;
   if (window.pywebview && window.pywebview.api) {
     window.pywebview.api.close_app().catch(() => {});
   }
@@ -2414,9 +2616,11 @@ window.handleDesktopWakeup = function(data) {
   const { action, payload } = data;
 
   if (action === 'new') {
+    if (!confirmDiscardChanges()) return;
+    state.documentId++;
     el.editor.value = "# 新建流程图\n\n```mermaid\nflowchart TD\n    start([开始]) --> step1[核心业务处理]\n    step1 --> finish([结束])\n```\n";
     state.currentFile = null;
-    markDirty(false);
+    markDirty(true);
     updateFileBadge();
     updateEditorStats();
     scheduleMeasure(true);
@@ -2425,6 +2629,8 @@ window.handleDesktopWakeup = function(data) {
     showToast('✨ 已新建空白流程图画板', 'success');
   } else if (action === 'clipboard') {
     if (payload && payload.markdown) {
+      if (!confirmDiscardChanges()) return;
+      state.documentId++;
       el.editor.value = payload.markdown;
       state.currentFile = null;
       markDirty(true);

@@ -6,6 +6,9 @@ import os
 import shutil
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
 from file_service import FileService, FileServiceError
 
 
@@ -61,6 +64,48 @@ class TestFileService(unittest.TestCase):
         self.assertTrue(res3.get('ok', False))
         self.assertFalse(res3.get('conflict', False))
         self.assertEqual(self.service.read_file(file_path)['content'], "v3 local forced")
+
+    def test_fast_external_change_is_not_ignored(self):
+        path = Path(self.test_dir) / 'fast.md'
+        saved = self.service.write_file(str(path), 'original')
+        path.write_text('external', encoding='utf-8')
+        os.utime(path, ns=(path.stat().st_atime_ns, int(saved['mtime'] * 1e9) + 100_000_000))
+        result = self.service.write_file(str(path), 'local', saved['mtime'])
+        self.assertTrue(result['conflict'])
+        self.assertEqual(path.read_text(encoding='utf-8'), 'external')
+
+    def test_existing_file_needs_explicit_overwrite(self):
+        path = str(Path(self.test_dir) / 'existing.md')
+        self.service.write_file(path, 'original')
+        self.assertTrue(self.service.write_file(path, 'new')['conflict'])
+        self.assertTrue(self.service.write_file(path, 'new', force=True)['ok'])
+
+    def test_failed_replace_preserves_original_and_cleans_temp(self):
+        path = Path(self.test_dir) / 'original.md'
+        saved = self.service.write_file(str(path), 'original')
+        with patch('file_service.os.replace', side_effect=OSError('simulated failure')):
+            with self.assertRaises(FileServiceError):
+                self.service.write_file(str(path), 'new', saved['mtime'])
+        self.assertEqual(path.read_text(encoding='utf-8'), 'original')
+        self.assertEqual(list(Path(self.test_dir).iterdir()), [path])
+
+    def test_invalid_content_and_timestamp_preserve_original(self):
+        path = Path(self.test_dir) / 'original.md'
+        saved = self.service.write_file(str(path), 'original')
+        for content, mtime in ((None, saved['mtime']), ('new', 'NaN'), ('new', 'invalid')):
+            with self.subTest(content=content, mtime=mtime), self.assertRaises(FileServiceError):
+                self.service.write_file(str(path), content, mtime)
+            self.assertEqual(path.read_text(encoding='utf-8'), 'original')
+
+    def test_two_concurrent_saves_cannot_both_use_same_version(self):
+        path = str(Path(self.test_dir) / 'parallel.md')
+        saved = self.service.write_file(path, 'original')
+        os.utime(path, (saved['mtime'] - 5, saved['mtime'] - 5))
+        base = Path(path).stat().st_mtime
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda content: self.service.write_file(path, content, base), ('one', 'two')))
+        self.assertEqual(sum(r.get('ok', False) for r in results), 1)
+        self.assertEqual(sum(r.get('conflict', False) for r in results), 1)
 
 
 if __name__ == '__main__':

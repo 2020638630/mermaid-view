@@ -5,18 +5,15 @@
  *
  * 支持语法（缩进层级，2 空格一级）：
  *   fishbone
- *     %% style: flagship | engineering   （渲染风格，默认 flagship）
+ *     %% style: flagship | engineering | blue-arc | color-nodes
  *     title 系统线上宕机                  （核心问题 / 鱼头卡片，亦可写 head）
  *     人                                 （大骨：分类卡片，如 6M / 4P / 5M1E）
  *       运维操作失误                      （中骨：水平引线 + 实心圆点）
  *         夜班值守不足                    （小骨：短引线 + 空心圆点）
  *
- * 设计还原 ProcessOn / BoardMix 专业鱼骨图规范：
- * - 水平主脊柱贯穿中央，右端鱼头楔形 + 核心问题卡片，左端优雅鱼尾；
- * - 大骨以 56° 标准斜角汇聚脊柱，莫兰迪低饱和分类卡片；
- * - 中骨/小骨水平引出，节点带精致圆点，文本紧凑对齐；
- * - 深色 (极夜黑/暗黑/蓝图) 与浅色 (纯白/极简灰) 底色自适应；
- * - flagship 旗舰风带微透明鱼身剪影水印，engineering 工程骨架风极简利落。
+ * flagship：商务信息图，上下配对分类、实色标题、层级文字与问题卡片。
+ * engineering：传统工程骨架，保留简洁线条与鱼头鱼尾。
+ * 两种样式均支持深浅主题、完整文字换行和独立 SVG 导出。
  */
 (function () {
   'use strict';
@@ -89,10 +86,29 @@
       .replace(/'/g, '&#39;');
   }
 
+  let measureContext;
+  const widthCache = new Map();
   function estWidth(s, fs) {
+    if (measureContext === undefined) {
+      measureContext = null;
+      if (typeof document !== 'undefined' && document.createElement) {
+        try { measureContext = document.createElement('canvas').getContext('2d'); } catch (_) { /* Node/offline fallback */ }
+      }
+    }
+    const text = String(s);
+    if (measureContext) {
+      const key = fs + ':' + text;
+      if (widthCache.has(key)) return widthCache.get(key);
+      // 按最粗的正文/标题字重测量，为较轻文字留余量。W/M 等宽字符不可按平均字宽估算。
+      measureContext.font = `700 ${fs}px 'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif`;
+      const measured = measureContext.measureText(text).width * 1.04;
+      if (widthCache.size >= 4000) widthCache.clear();
+      if (text.length <= 200) widthCache.set(key, measured);
+      return measured;
+    }
     let w = 0;
-    for (const ch of String(s)) {
-      w += ch.codePointAt(0) > 0x2e7f ? fs : fs * 0.56;
+    for (const ch of text) {
+      w += ch.codePointAt(0) > 0x2e7f || /[MW@%]/.test(ch) ? fs : fs * 0.65;
     }
     return w * 1.04;
   }
@@ -100,16 +116,12 @@
   function wrapText(text, maxW, fs) {
     const out = [];
     let cur = '';
-    let curW = 0;
     for (const ch of String(text)) {
-      const cw = (ch.codePointAt(0) > 0x2e7f ? fs : fs * 0.56) * 1.04;
-      if (curW + cw > maxW && cur) {
+      if (estWidth(cur + ch, fs) > maxW && cur) {
         out.push(cur);
         cur = ch;
-        curW = cw;
       } else {
         cur += ch;
-        curW += cw;
       }
     }
     if (cur) out.push(cur);
@@ -142,14 +154,14 @@
     const stack = [];
     let seenHeader = false;
 
-    for (const raw of lines) {
+    for (const [lineIndex, raw] of lines.entries()) {
       const line = raw.replace(/\t/g, '  ');
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('```')) continue;
 
       // %% 注释：跳过，但提取其中的 style 渲染风格指令
       if (trimmed.startsWith('%%')) {
-        const sm = trimmed.match(/^%%\s*style\s*[:：]?\s*(engineering|flagship)\s*$/i);
+        const sm = trimmed.match(/^%%\s*style\s*[:：]?\s*(engineering|flagship|blue-arc|color-nodes)\s*$/i);
         if (sm) model.style = sm[1].toLowerCase();
         continue;
       }
@@ -169,16 +181,20 @@
         model.title = m[1].trim();
         continue;
       }
-      if ((m = trimmed.match(/^style\s*[:：]\s*(engineering|flagship)\s*$/i))) {
+      if ((m = trimmed.match(/^style\s*[:：]\s*(engineering|flagship|blue-arc|color-nodes)\s*$/i))) {
         model.style = m[1].toLowerCase();
         continue;
       }
       if (/^(?:direction|config|accent)\b/i.test(trimmed)) continue;
 
       // 缩进级别换算：fishbone 行为 0 级，其后每 2 空格一级
-      // （大骨顶格或缩进 2 空格均为 1 级，中骨 4 空格为 2 级，小骨 6+ 空格为 3 级）
+      // 大骨顶格或缩进 2 空格均为 1 级，中骨 4 空格、小骨 6 空格。
+      // 更深层级不能夹成同级，否则会悄悄改变因果关系。
       const lead = (line.match(/^ */) || [''])[0].length;
-      const level = Math.min(3, Math.max(1, Math.round(lead / 2)));
+      const level = Math.max(1, Math.round(lead / 2));
+      if (level > 3) {
+        throw new Error(`鱼骨图第 ${lineIndex + 1} 行超过支持层级：最多为分类、原因、细因三级，请合并或拆分细因。`);
+      }
       const node = { text: trimmed, children: [] };
 
       if (level <= 1 || model.categories.length === 0) {
@@ -257,17 +273,19 @@
     // 经典排布：前一半在上方、后一半在下方（人机料在上 / 法环测在下）
     cats.forEach((c, i) => { c.side = i < topCount ? 'top' : 'bottom'; });
 
-    const maxDy = (side) => cats
+    // The category card extends beyond the sloping bone by cardH + 5.
+    // Include it in the SVG bounds even for empty categories / small diagrams.
+    const maxCategoryExtent = (side) => cats
       .filter((c) => c.side === side)
-      .reduce((m, c) => Math.max(m, c.dy), 0);
+      .reduce((m, c) => Math.max(m, c.dy + c.cardH + 5), 0);
 
     // 鱼头问题卡片：按宽度换行
     const headLines = wrapText(model.title, 190, HEAD_FS);
     const headCardW = Math.max(...headLines.map((l) => estWidth(l, HEAD_FS))) + 36;
     const headCardH = headLines.length * 21 + 20;
 
-    const topNeed = Math.max(maxDy('top'), headCardH / 2 + 6) + 14;
-    const bottomNeed = Math.max(maxDy('bottom'), headCardH / 2 + 6) + 14;
+    const topNeed = Math.max(maxCategoryExtent('top'), headCardH / 2 + 6) + 14;
+    const bottomNeed = Math.max(maxCategoryExtent('bottom'), headCardH / 2 + 6) + 14;
 
     const TAIL_W = 34;
     const x0 = TAIL_W + 12; // 脊柱起点
@@ -290,9 +308,253 @@
   // ------------------------------------------------------------------
   // SVG 渲染器
   // ------------------------------------------------------------------
+  // 旗舰样式：上下分类共用列，避免六个分类横向串排后文字缩成线稿。
+  // 所有字体、图标和背景都包含在 SVG 内，导出不依赖网页 CSS 或远程图片。
+  function renderPresentation(model, dark) {
+    const colors = ['#316BC1', '#8260C8', '#18816F', '#A66A20', '#B34F68', '#38728F', '#6877CB', '#8A7760'];
+    const ink = dark ? '#F0F4FA' : '#172A43';
+    const muted = dark ? '#AABBD0' : '#5C708A';
+    const surface = dark ? '#111D30' : '#FFFFFF';
+    const border = dark ? '#2A3A50' : '#E0E7F0';
+    const columns = Math.max(1, Math.ceil(model.categories.length / 2));
+    const colW = 300;
+    const gap = 20;
+    const left = 44;
+    const headW = 216;
+    const headX = left + columns * (colW + gap) + 22;
+    const width = headX + headW + 36;
+    const headingLines = wrapText(model.title, width - 104, 25);
+    const headerH = 62 + headingLines.length * 32;
+    const headLines = wrapText(model.title, headW - 44, 17);
+    const headH = Math.max(136, 76 + headLines.length * 24);
+    const cats = model.categories.map((category, index) => {
+      const titleLines = wrapText(category.text, colW - 90, 18);
+      const cardH = Math.max(56, 24 + titleLines.length * 24);
+      const rows = [];
+      for (const cause of category.children || []) {
+        rows.push({text: cause.text, level: 2});
+        for (const child of cause.children || []) rows.push({text: child.text, level: 3});
+      }
+      let rowsH = 0;
+      rows.forEach(row => {
+        row.lines = wrapText(row.text, row.level === 2 ? 194 : 176, row.level === 2 ? 16 : 14);
+        row.height = row.lines.length * (row.level === 2 ? 23 : 21) + (row.level === 2 ? 14 : 9);
+        row.offset = rowsH;
+        rowsH += row.height;
+      });
+      return {name: category.text, index, column: index % columns, top: index < columns,
+        color: colors[index % colors.length], cardH, titleLines, rows, rowsH,
+        extent: cardH + rowsH + 82};
+    });
+    const topNeed = Math.max(246, headH / 2 + 24, ...cats.filter(c => c.top).map(c => c.extent)) + 32;
+    const bottomNeed = Math.max(200, headH / 2 + 24, ...cats.filter(c => !c.top).map(c => c.extent));
+    const spineY = headerH + topNeed;
+    const height = spineY + bottomNeed + 40;
+    const uid = 'fbp' + Math.random().toString(36).slice(2, 10);
+    const s = [`<svg xmlns="http://www.w3.org/2000/svg" class="fishbone-svg" data-style="presentation" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${esc(model.title)}" style="display:block;margin:0 auto;max-width:100%;height:auto;" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">`];
+    s.push(`<title>${esc(model.title)} · 因果分析</title><defs><linearGradient id="${uid}" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#477ED6"/><stop offset="1" stop-color="#6355BB"/></linearGradient></defs>`);
+    s.push(`<rect x="16" y="16" width="${width - 32}" height="${height - 32}" rx="22" fill="${surface}" stroke="${border}"/>`);
+    s.push(`<text x="${left}" y="47" font-size="11" font-weight="700" letter-spacing="2" fill="${muted}">原因分析 / CAUSE &amp; EFFECT</text>`);
+    headingLines.forEach((line, i) => s.push(`<text x="${left}" y="${82 + i * 32}" font-size="25" font-weight="700" fill="${ink}">${esc(line)}</text>`));
+    s.push(`<line x1="${left}" y1="${headerH + 8}" x2="${width - 44}" y2="${headerH + 8}" stroke="${border}"/>`);
+
+    // 分类区域与骨架先绘制，文字始终在连线上方，避免穿字。
+    for (const cat of cats) {
+      const x = left + cat.column * (colW + gap);
+      cat.x = x;
+      cat.cardY = cat.top ? headerH + 32 : spineY + bottomNeed - cat.cardH;
+      cat.outerY = cat.top ? cat.cardY + cat.cardH + 8 : cat.cardY - 8;
+      cat.anchorX = x + colW - 18;
+      cat.outerX = x + colW - 94;
+      cat.rowsY = cat.top ? cat.cardY + cat.cardH + 30 : spineY + 42;
+      const panelY = cat.top ? cat.cardY - 6 : spineY + 20;
+      const panelH = (cat.top ? topNeed - 32 : bottomNeed) - 14;
+      s.push(`<g data-role="category-panel" data-index="${cat.index}"><rect x="${x - 6}" y="${panelY}" width="${colW + 4}" height="${panelH}" rx="14" fill="${rgba(cat.color, dark ? 0.10 : 0.045)}"/>`);
+      s.push(`<path d="M ${cat.outerX},${cat.outerY} L ${cat.anchorX},${spineY}" fill="none" stroke="${cat.color}" stroke-width="5" stroke-linecap="round"/>`);
+      for (const row of cat.rows) {
+        row.y = cat.rowsY + row.offset;
+        const lineY = row.y + row.lines.length * (row.level === 2 ? 23 : 21) - 7;
+        const ratio = (lineY + 7 - cat.outerY) / (spineY - cat.outerY);
+        const endX = cat.outerX + (cat.anchorX - cat.outerX) * ratio;
+        const startX = x + (row.level === 2 ? 14 : 31);
+        s.push(`<line x1="${startX}" y1="${lineY + 7}" x2="${endX}" y2="${lineY + 7}" stroke="${rgba(cat.color, row.level === 2 ? 0.45 : 0.22)}" stroke-width="${row.level === 2 ? 1.6 : 1}"/>`);
+      }
+      s.push('</g>');
+    }
+    s.push(`<path data-role="spine" d="M ${left},${spineY} H ${headX - 10}" fill="none" stroke="${dark ? '#7D9DD2' : '#527AB9'}" stroke-width="9" stroke-linecap="round"/>`);
+    s.push(`<path d="M ${headX - 22},${spineY - 12} L ${headX - 3},${spineY} L ${headX - 22},${spineY + 12} Z" fill="#6355BB"/>`);
+    for (const cat of cats) {
+      const x = cat.x;
+      s.push(`<circle cx="${cat.anchorX}" cy="${spineY}" r="7" fill="${cat.color}" stroke="${surface}" stroke-width="3"/>`);
+      s.push(`<g data-role="category-title" data-index="${cat.index}" data-label="${esc(cat.name)}"><rect x="${x - 2}" y="${cat.cardY}" width="${colW - 4}" height="${cat.cardH}" rx="12" fill="${cat.color}"/>`);
+      s.push(`<circle cx="${x + 27}" cy="${cat.cardY + cat.cardH / 2}" r="17" fill="#FFFFFF" fill-opacity="0.17"/>`);
+      s.push(presentationIcon(cat.name, x + 15, cat.cardY + cat.cardH / 2 - 12));
+      cat.titleLines.forEach((line, i) => s.push(`<text x="${x + 55}" y="${cat.cardY + cat.cardH / 2 + 6 + (i - (cat.titleLines.length - 1) / 2) * 24}" font-size="18" font-weight="700" fill="#FFFFFF">${esc(line)}</text>`));
+      s.push('</g>');
+      for (const row of cat.rows) {
+        const main = row.level === 2;
+        const textX = x + (main ? 14 : 32);
+        s.push(`<g data-role="${main ? 'cause' : 'subcause'}" data-label="${esc(row.text)}">`);
+        if (!main) s.push(`<path d="M ${x + 17},${row.y + 5} v 7 h 7" fill="none" stroke="${muted}" stroke-width="1.3"/>`);
+        row.lines.forEach((line, i) => s.push(`<text x="${textX}" y="${row.y + 15 + i * (main ? 23 : 21)}" font-size="${main ? 16 : 14}" font-weight="${main ? 600 : 400}" fill="${main ? ink : muted}">${esc(line)}</text>`));
+        s.push('</g>');
+      }
+    }
+    const headY = spineY - headH / 2;
+    s.push(`<g data-role="head" data-label="${esc(model.title)}"><rect x="${headX}" y="${headY}" width="${headW}" height="${headH}" rx="18" fill="url(#${uid})"/>`);
+    s.push(`<text x="${headX + 22}" y="${headY + 31}" font-size="12" font-weight="600" letter-spacing="2" fill="#FFFFFF" fill-opacity="0.78">核心问题</text>`);
+    headLines.forEach((line, i) => s.push(`<text x="${headX + 22}" y="${headY + 64 + i * 24}" font-size="17" font-weight="700" fill="#FFFFFF">${esc(line)}</text>`));
+    s.push('</g></svg>');
+    return s.join('\n');
+  }
+
+  // 一组统一笔画的原创 SVG 图标，按分类语义选择，不嵌入外部素材。
+  function presentationIcon(name, x, y) {
+    let paths = '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>';
+    if (/人|协作|团队|沟通|man|people/i.test(name)) paths = '<circle cx="12" cy="8" r="3"/><path d="M5 20v-3a7 7 0 0 1 14 0v3M4 9a3 3 0 0 0 0 6M20 9a3 3 0 0 1 0 6"/>';
+    else if (/机|设备|资源|系统|machine/i.test(name)) paths = '<rect x="4" y="5" width="16" height="12" rx="2"/><path d="M8 21h8M12 17v4M8 9h2M14 9h2M8 13h8"/>';
+    else if (/料|数据|材料|material/i.test(name)) paths = '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8M12 13v9"/>';
+    else if (/法|流程|方法|架构|process|method/i.test(name)) paths = '<rect x="8" y="2" width="8" height="6" rx="1"/><rect x="2" y="16" width="7" height="6" rx="1"/><rect x="15" y="16" width="7" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/>';
+    else if (/环|约束|environment/i.test(name)) paths = '<path d="m2 20 7-12 5 8 3-5 5 9H2Z"/><circle cx="17" cy="5" r="2"/>';
+    else if (/测|验证|质量|观测|measurement/i.test(name)) paths = '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M6 10l3 3 5-6"/>';
+    return `<g data-role="category-icon" transform="translate(${x} ${y})" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths}</g>`;
+  }
+
+  // 图示预设：蓝色弧骨 / 彩色圆点。保留可编辑的原因树，不使用位图底图。
+  function renderIllustrated(model, dark) {
+    const arc = model.style === 'blue-arc';
+    const blue = dark ? '#75B3F4' : '#4F92D6';
+    const ink = dark ? '#F0F4FA' : '#30343B';
+    const dim = dark ? '#B8C7DA' : '#637086';
+    const surface = dark ? '#111D30' : '#FFFFFF';
+    const categoryColors = arc
+      ? ['#9BBB60', '#927EF1', '#FA4D54', '#F5B914', '#0AB596', '#4EA9C0']
+      : ['#0AB596', '#F2B815', '#927EF1'];
+    const columns = Math.max(1, Math.ceil(model.categories.length / 2));
+    const colW = 340;
+    const step = colW + 26;
+    const left = 150;
+    const headX = left + columns * step + 16;
+    const headLines = wrapText(model.title, arc ? 126 : 166, 22);
+    // 不规则鱼头的上下尖角不适合放字；长问题始终留在中间半高的安全区域。
+    const headHalf = Math.max(110, headLines.length * (arc ? 30 : 15) + 36);
+    const headW = arc ? 282 : headHalf * 2;
+    const width = headX + headW + 36;
+    const titleLines = wrapText(model.title, width - 120, 28);
+    const headerH = 50 + titleLines.length * 36;
+    const cats = model.categories.map((category, index) => {
+      const titleLines = wrapText(category.text, 156, 20);
+      const cardH = Math.max(56, titleLines.length * 26 + 24);
+      const rows = [];
+      for (const cause of category.children || []) {
+        rows.push({text: cause.text, level: 2});
+        for (const child of cause.children || []) rows.push({text: child.text, level: 3});
+      }
+      let rowsH = 0;
+      rows.forEach(row => {
+        row.lines = wrapText(row.text, arc ? (row.level === 2 ? 210 : 190) : (row.level === 2 ? 176 : 158), row.level === 2 ? 18 : 16);
+        row.height = row.lines.length * (row.level === 2 ? 26 : 24) + 22;
+        row.offset = rowsH;
+        rowsH += row.height;
+      });
+      const column = index % columns;
+      return {name: category.text, index, column, top: index < columns,
+        color: categoryColors[(arc ? index : column) % categoryColors.length],
+        titleLines, cardH, rows, rowsH, extent: cardH + rowsH + 90};
+    });
+    const upper = Math.max(290, headHalf + 28, ...cats.filter(c => c.top).map(c => c.extent));
+    const lower = Math.max(260, headHalf + 28, ...cats.filter(c => !c.top).map(c => c.extent));
+    const C = headerH + upper;
+    const height = C + lower + 42;
+    const s = [`<svg xmlns="http://www.w3.org/2000/svg" class="fishbone-svg" data-style="${model.style}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${esc(model.title)}" style="display:block;margin:0 auto;max-width:100%;height:auto;" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">`];
+    s.push(`<title>${esc(model.title)} · ${arc ? '蓝色弧骨' : '彩色圆点'}</title>`);
+    s.push(`<rect x="16" y="16" width="${width - 32}" height="${height - 32}" rx="16" fill="${surface}"/>`);
+    titleLines.forEach((line, i) => s.push(`<text x="${width / 2}" y="${58 + i * 36}" text-anchor="middle" font-size="28" font-weight="700" fill="${ink}">${esc(line)}</text>`));
+
+    function textGroup(role, label, lines, x, firstY, fs, color, align = 'start') {
+      s.push(`<g data-role="${role}" data-label="${esc(label)}">`);
+      lines.forEach((line, i) => s.push(`<text x="${x}" y="${firstY + i * (fs + 8)}" text-anchor="${align}" font-size="${fs}" font-weight="${role === 'subcause' ? 400 : 600}" fill="${color}">${esc(line)}</text>`));
+      s.push('</g>');
+    }
+
+    // 弧骨内沿的三次贝塞尔交点，用于让引线精确接到弯曲肋骨。
+    function arcXAtY(cat, y) {
+      const distance = Math.abs(cat.outerY - C);
+      const target = Math.abs(y - C);
+      let lo = 0, hi = 1;
+      for (let n = 0; n < 24; n++) {
+        const t = (lo + hi) / 2;
+        const u = 1 - t;
+        const value = u * u * u * distance + 3 * u * u * t * (distance - 26) + 3 * u * t * t * 70;
+        if (value > target) lo = t; else hi = t;
+      }
+      const t = (lo + hi) / 2, u = 1 - t;
+      return u * u * u * (cat.ax - 52) + 3 * u * u * t * (cat.ax - 8) + (3 * u * t * t + t * t * t) * (cat.ax + 6);
+    }
+
+    for (const cat of cats) {
+      const x = left + cat.column * step;
+      cat.ax = x + (arc ? 270 : 300);
+      cat.cardY = cat.top ? headerH + 24 : C + lower - cat.cardH;
+      cat.outerY = cat.top ? cat.cardY + cat.cardH + 16 : cat.cardY - 16;
+      cat.outerX = arc ? cat.ax - 52 : cat.ax - 108;
+      cat.cardX = arc ? cat.outerX - 78 : cat.outerX - 166;
+      const rowsY = cat.top ? cat.cardY + cat.cardH + 50 : C + 62;
+      s.push(`<g data-role="category-panel" data-index="${cat.index}">`);
+      for (const row of cat.rows) {
+        const fs = row.level === 2 ? 18 : 16;
+        const lineH = fs + 8;
+        const y = rowsY + row.offset;
+        const lineY = y + row.lines.length * lineH + 8;
+        const endX = arc ? arcXAtY(cat, lineY)
+          : cat.outerX + (cat.ax - cat.outerX) * ((lineY - cat.outerY) / (C - cat.outerY));
+        const textX = x + (row.level === 2 ? 8 : 26);
+        s.push(`<line x1="${textX}" y1="${lineY}" x2="${endX + (arc ? 10 : 0)}" y2="${lineY}" stroke="${arc ? blue : cat.color}" stroke-opacity="${row.level === 2 ? 0.9 : 0.55}" stroke-width="${row.level === 2 ? 2 : 1.3}"/>`);
+        textGroup(row.level === 2 ? 'cause' : 'subcause', row.text, row.lines, textX, y + fs, fs, row.level === 2 ? ink : dim);
+      }
+      s.push('</g>');
+    }
+    s.push(`<path data-role="spine" d="M 126,${C - 12} C ${width * 0.4},${C + 2} ${width * 0.65},${C - 4} ${headX + 24},${C - 13} L ${headX + 24},${C + 13} C ${width * 0.65},${C + 4} ${width * 0.4},${C + 2} 126,${C + 12} Z" fill="${blue}"/>`);
+    for (const cat of cats) {
+      const sign = cat.top ? -1 : 1;
+      if (arc) {
+        s.push(`<path data-role="arc-bone" data-index="${cat.index}" d="M ${cat.outerX},${cat.outerY} C ${cat.ax + 12},${cat.outerY - sign * 8} ${cat.ax + 42},${C + sign * 84} ${cat.ax + 42},${C} L ${cat.ax + 6},${C} C ${cat.ax + 6},${C + sign * 70} ${cat.ax - 8},${cat.outerY - sign * 26} ${cat.outerX},${cat.outerY} Z" fill="${blue}"/>`);
+      } else {
+        s.push(`<line data-role="colored-bone" data-index="${cat.index}" x1="${cat.outerX}" y1="${cat.outerY}" x2="${cat.ax}" y2="${C}" stroke="${cat.color}" stroke-width="3"/>`);
+      }
+      const cardW = 180;
+      s.push(`<g data-role="category-title" data-index="${cat.index}" data-label="${esc(cat.name)}"><rect x="${cat.cardX}" y="${cat.cardY}" width="${cardW}" height="${cat.cardH}" rx="4" fill="${cat.color}"/>`);
+      const cardInk = /#(9BBB60|F5B914|0AB596|4EA9C0|F2B815)/i.test(cat.color) ? '#17332F' : '#FFFFFF';
+      cat.titleLines.forEach((line, i) => s.push(`<text x="${cat.cardX + cardW / 2}" y="${cat.cardY + cat.cardH / 2 + 7 + (i - (cat.titleLines.length - 1) / 2) * 26}" text-anchor="middle" font-size="20" font-weight="600" fill="${cardInk}">${esc(line)}</text>`));
+      s.push('</g>');
+    }
+    if (!arc) {
+      const seen = new Set();
+      for (const cat of cats) {
+        if (seen.has(cat.column)) continue;
+        seen.add(cat.column);
+        s.push(`<circle data-role="spine-node" cx="${cat.ax}" cy="${C}" r="22" fill="${surface}" stroke="${cat.color}" stroke-width="3"/>`);
+      }
+    }
+    if (arc) {
+      s.push(`<path data-role="tail" d="M 30,${C - 100} C 170,${C - 70} 170,${C + 70} 30,${C + 100} C 91,${C + 33} 91,${C - 33} 30,${C - 100} Z" fill="${blue}"/>`);
+      s.push(`<path data-role="head-shape" d="M ${headX - 12},${C - headHalf} C ${headX + 112},${C - headHalf - 12} ${headX + 254},${C - headHalf * 0.64} ${headX + 268},${C - 12} L ${headX + 166},${C + 17} L ${headX + 252},${C + 39} C ${headX + 214},${C + headHalf} ${headX + 70},${C + headHalf + 12} ${headX - 28},${C + headHalf - 6} C ${headX + 38},${C + headHalf * 0.45} ${headX + 38},${C - headHalf * 0.52} ${headX - 12},${C - headHalf} Z" fill="${blue}"/>`);
+    } else {
+      s.push(`<path data-role="tail" d="M 30,${C - 38} L 67,${C - 55} Q 112,${C - 77} 129,${C - 12} L 143,${C} L 129,${C + 12} Q 112,${C + 77} 67,${C + 50} L 32,${C + 31} L 44,${C} Z" fill="${blue}"/>`);
+      s.push(`<circle data-role="head-shape" cx="${headX + headHalf}" cy="${C}" r="${headHalf}" fill="${blue}"/>`);
+    }
+    textGroup('head', model.title, headLines, headX + (arc ? 98 : headHalf), C - (headLines.length - 1) * 30 / 2 + 8, 22, dark ? '#10243E' : '#FFFFFF', 'middle');
+    s.push('</svg>');
+    return s.join('\n');
+  }
+
   function render(code, opts) {
     const options = opts || {};
     const model = parseFishbone(code);
+    const presentationDark = options.dark !== undefined ? !!options.dark
+      : ['obsidian', 'dark', 'blueprint'].includes(String(options.canvasTheme || ''));
+    if (model.style === 'blue-arc' || model.style === 'color-nodes') return renderIllustrated(model, presentationDark);
+    if (model.style !== 'engineering') return renderPresentation(model, presentationDark);
     const L = layout(model);
     const dark = options.dark !== undefined
       ? !!options.dark

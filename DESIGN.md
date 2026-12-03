@@ -1,5 +1,7 @@
 # mermaid-view 功能设计：本地预览 / 语法纠正 / AI 生成
 
+> 这是项目早期设计记录。当前启动方式、设置和打包流程以 [README.md](README.md) 为准。
+
 版本：v1 设计稿（2026-10-28）
 范围：仅设计，不含实现，本轮代码零改动。
 
@@ -16,7 +18,6 @@
 | Mermaid 渲染 | `static/mermaid.min.js` v11.16.0 | 本地 bundle，不依赖外网 CDN；前端对 `pre.mermaid` 逐块 `mermaid.render` |
 | 双栏实时预览 | `static/index.html` | 300ms 防抖实时渲染（可关）、立即渲染按钮、Ctrl+S 触发 |
 | 状态反馈 | `static/index.html` | Mermaid 就绪 / 渲染成败计数徽标；解析错误、单图渲染失败红色提示 |
-| 其他 | `proxy.bat`、`Temp_check_server.py` | git 代理开关；`<br/>` 转义的手测脚本（临时文件） |
 
 ### 1.2 与三个目标功能相关的现状短板
 
@@ -162,7 +163,7 @@ POST /api/lint   {markdown, fix?: bool}
   ```
 
   另附 `config.example.json` 模板；前端设置弹窗可改，含"测试连接"；
-- **代理**：读取 config 的 `ai.proxy` 或环境变量 `HTTP(S)_PROXY`（`proxy.bat` 表明本机走 `127.0.0.1:7897`，AI 出站大概率需要）；
+- **代理**：读取 config 的 `ai.proxy` 或环境变量 `HTTP(S)_PROXY`；
 - `md_server.py:88` 同步改 `ThreadingHTTPServer`（AI 请求秒级阻塞，不换必卡死）。
 
 ### 5.3 端点

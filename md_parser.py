@@ -30,6 +30,9 @@ import re
 from typing import Dict, List, Tuple
 
 
+LIST_ITEM_RE = re.compile(r'^([ \t]*)[-*][ \t]+(.*)$')
+
+
 class MarkdownParser:
     """将 Markdown 文本解析为 HTML 字符串。"""
 
@@ -85,7 +88,7 @@ class MarkdownParser:
                     continue
 
             # 无序列表
-            if re.match(r'^(\s*)[-*]\s', line):
+            if LIST_ITEM_RE.match(line):
                 html_parts.append(self._parse_list())
                 continue
 
@@ -100,9 +103,10 @@ class MarkdownParser:
     @staticmethod
     def _sanitize_url(url: str) -> str:
         """净化 URL，阻止 javascript:/vbscript:/data: 等伪协议 XSS。"""
-        cleaned = url.strip()
-        lower = cleaned.lower()
-        if lower.startswith(('javascript:', 'vbscript:', 'data:')):
+        # 浏览器会忽略协议内的制表符/换行等控制字符，须先按同样方式规范化。
+        cleaned = re.sub(r'[\x00-\x1f\x7f]', '', url).strip()
+        scheme = re.match(r'^([a-z][a-z0-9+.-]*):', cleaned, re.IGNORECASE)
+        if scheme and scheme.group(1).lower() not in ('http', 'https', 'mailto'):
             return '#'
         return cleaned.replace('"', '&quot;').replace("'", '&#39;')
 
@@ -262,7 +266,7 @@ class MarkdownParser:
 
         while self.pos < len(self.lines):
             line = self.lines[self.pos]
-            m = re.match(r'^(\s*)[-*]\s(.+)$', line)
+            m = LIST_ITEM_RE.match(line)
             if not m:
                 break
             indent = len(m.group(1))

@@ -9,6 +9,10 @@
 5. 采用 Python 3.12 现代语法与 raise ... from e 异常链路追踪。
 """
 
+import math
+import os
+import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +27,7 @@ class FileServiceError(Exception):
 
 class FileService:
     def __init__(self, allowed_roots: list[str] | None = None):
+        self._write_lock = threading.RLock()
         self.allowed_roots: list[Path] = []
         self.set_allowed_roots(allowed_roots or [])
 
@@ -94,34 +99,58 @@ class FileService:
         }
 
     def write_file(self, raw_path: str, content: str, base_mtime: float | int | str | None = None, force: bool = False) -> dict[str, Any]:
+        if not isinstance(content, str):
+            raise FileServiceError('文件内容必须是字符串', 400)
+        with self._write_lock:
+            return self._write_file_locked(raw_path, content, base_mtime, force)
+
+    def _write_file_locked(self, raw_path: str, content: str, base_mtime, force: bool) -> dict[str, Any]:
         path = self._resolve_and_validate(raw_path, must_exist=False)
         self._check_extension(path)
-
+        previous_stat = None
         if path.exists():
             if not path.is_file():
                 raise FileServiceError('目标路径已存在但不是普通文件', 400)
             cur_stat = path.stat()
-            # 乐观锁：若非强制模式 (force=False) 且提供了有效 base_mtime，差距超过 0.5 秒返回 409 冲突
-            if not force and base_mtime is not None:
+            previous_stat = cur_stat
+            if not force:
+                if base_mtime is None:
+                    return self._conflict(cur_stat, '目标文件已存在，请确认是否覆盖')
                 try:
                     parsed_mtime = float(base_mtime)
-                    if abs(cur_stat.st_mtime - parsed_mtime) > 0.5:
-                        return {
-                            'ok': False,
-                            'conflict': True,
-                            'message': '文件已被外部修改，请先确认是否覆盖',
-                            'current_mtime': cur_stat.st_mtime,
-                        }
+                    if not math.isfinite(parsed_mtime):
+                        raise ValueError('非有限时间戳')
                 except (ValueError, TypeError):
-                    pass  # 忽略非法格式的 base_mtime 参数
+                    raise FileServiceError('base_mtime 必须是有效的修改时间', 400)
+                if cur_stat.st_mtime != parsed_mtime:
+                    return self._conflict(cur_stat)
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
 
+        temp_path = None
         try:
-            with open(path, 'w', encoding='utf-8') as f:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='',
+                                             dir=path.parent, delete=False) as f:
+                temp_path = Path(f.name)
                 f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            # 写临时文件期间外部编辑器仍可能更新目标，替换前再次检查。
+            if not force:
+                if previous_stat is None and path.exists():
+                    return self._conflict(path.stat(), '目标文件已存在，请确认是否覆盖')
+                if previous_stat is not None:
+                    if not path.exists():
+                        return {'ok': False, 'conflict': True, 'message': '目标文件已被外部删除'}
+                    latest = path.stat()
+                    if (latest.st_mtime_ns, latest.st_size) != (previous_stat.st_mtime_ns, previous_stat.st_size):
+                        return self._conflict(latest)
+            os.replace(temp_path, path)
         except OSError as e:
             raise FileServiceError(f'写入文件失败: {e}', 500) from e
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
         stat = path.stat()
         return {
@@ -130,6 +159,11 @@ class FileService:
             'mtime': stat.st_mtime,
             'size': stat.st_size,
         }
+
+    @staticmethod
+    def _conflict(stat, message='文件已被外部修改，请先确认是否覆盖') -> dict[str, Any]:
+        return {'ok': False, 'conflict': True, 'message': message,
+                'current_mtime': stat.st_mtime}
 
     def stat_file(self, raw_path: str) -> dict[str, Any]:
         path = self._resolve_and_validate(raw_path, must_exist=True)

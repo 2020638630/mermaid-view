@@ -7,7 +7,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 block_cipher = None
-ROOT_DIR = Path.cwd()
+ROOT_DIR = Path(SPECPATH)
 
 datas = [
     (str(ROOT_DIR / 'static'), 'static'),
@@ -22,11 +22,18 @@ binaries = []
 binaries += collect_dynamic_libs('pythonnet')
 binaries += collect_dynamic_libs('clr_loader')
 
-# 过滤掉非 x64 架构文件 (x86, arm64)、文档注释 XML、Android jar 及 pdb 调试文件
+# pywebview 6.2 resolves all three loader directories at import time, even on x64.
+def is_webview_loader_asset(*paths):
+    return any('webview/lib/runtimes/' in str(p).replace('\\', '/').lower() for p in paths)
+
+
+# 保留 WebView2 必需的架构资源，过滤其余非 x64 资源和调试文件。
 def is_target_x64_asset(item):
     src, dst = item
     src_l = str(src).lower()
     dst_l = str(dst).lower()
+    if is_webview_loader_asset(src, dst):
+        return True
     if any(arch in src_l or arch in dst_l for arch in ('win-x86', 'win-arm64', r'\x86', '/x86', 'x86.')):
         return False
     if any(src_l.endswith(ext) for ext in ('.pdb', '.xml', '.jar')):
@@ -100,6 +107,8 @@ a = Analysis(
 def filter_clean_x64(entry):
     dst = str(entry[0]).lower()
     src = str(entry[1]).lower()
+    if is_webview_loader_asset(src, dst):
+        return True
     if any(arch in dst or arch in src for arch in ('win-x86', 'win-arm64', r'\x86', '/x86', 'x86.')):
         return False
     if any(src.endswith(ext) or dst.endswith(ext) for ext in ('.pdb', '.xml', '.jar')):
@@ -111,7 +120,7 @@ def filter_clean_x64(entry):
 a.datas = [d for d in a.datas if filter_clean_x64(d)]
 a.binaries = [b for b in a.binaries if filter_clean_x64(b)]
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
@@ -122,8 +131,8 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    console=True,
+    upx=False,
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
@@ -135,10 +144,9 @@ exe = EXE(
 coll = COLLECT(
     exe,
     a.binaries,
-    a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='MermaidStudio',
 )

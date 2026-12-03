@@ -73,6 +73,10 @@
     </span>
 
     <div class="btn-group">
+      <button class="btn" onclick="FishboneLibrary.open()" title="选择成品鱼骨图、组装分类图块" aria-label="鱼骨模板">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17l-3-3m3 3-3 3M7 12 4 6m7 6L8 6m7 6-3-6M7 12l-3 6m7-6-3 6m7-6-3 6"/></svg>
+        <span>鱼骨模板</span>
+      </button>
       <button class="btn btn-ai" onclick="openAiModal()" title="AI 生成流程图 (Ctrl+Alt+A)">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
         <span>AI 生成</span>
@@ -118,7 +122,7 @@
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M6 12h.01"/><path d="M18 12h.01"/><path d="M10 16h4"/></svg>
         <span>快捷键</span>
       </button>
-      <button class="btn btn-icon-adaptive" onclick="openSettingsModal()" title="设置 Mermaid 主题、AI API Key、模型与代理">
+      <button class="btn btn-icon-adaptive" id="btnSettings" onclick="openSettingsModal()" title="设置 Mermaid 主题、AI API Key、模型与代理" aria-label="设置">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
         <span>设置</span>
       </button>
@@ -265,7 +269,7 @@ flowchart TD
               </button>
             </div>
           </div>
-          <button class="ct-btn" id="ctLineContrast" onclick="toggleLineContrast()" title="连线高对比度增强 / 霓虹微光切换">
+          <button class="ct-btn" id="ctLineContrast" onclick="toggleLineContrast()" title="连线高亮（点击切换）" aria-label="连线高亮" aria-pressed="false">
             <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           </button>
           <button class="ct-btn" id="ctFullscreen" title="全屏预览 (Esc 退出)">
@@ -368,6 +372,64 @@ flowchart TD
     </div>
   </div>
 
+  <div class="modal-overlay" id="fishboneModal">
+    <div class="modal fishbone-library-modal">
+      <div class="modal-header">
+        <h3>鱼骨图模板工坊</h3>
+        <button class="modal-close" onclick="closeModal('fishboneModal')" title="关闭">×</button>
+      </div>
+      <div class="modal-body fishbone-library-grid">
+        <div class="fishbone-library-controls">
+          <div class="form-group">
+            <label for="fishboneTemplate">成品模板</label>
+            <select class="form-control" id="fishboneTemplate" onchange="FishboneLibrary.chooseTemplate()"></select>
+            <span class="form-hint" id="fishboneDescription"></span>
+          </div>
+          <div class="form-group">
+            <label for="fishboneTitle">鱼头 · 待分析的问题</label>
+            <input class="form-control" id="fishboneTitle" maxlength="120" oninput="FishboneLibrary.refresh()">
+          </div>
+          <div class="form-group">
+            <label for="fishboneStyle">图形风格</label>
+            <select class="form-control" id="fishboneStyle" onchange="FishboneLibrary.refresh()">
+              <option value="flagship">商务信息图 · 彩色卡片</option>
+              <option value="engineering">工程 · 简洁线条</option>
+              <option value="blue-arc">蓝色弧骨 · 图示模板 1</option>
+              <option value="color-nodes">彩色圆点 · 图示模板 2</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="fishboneFragment">添加分类图块</label>
+            <div class="fishbone-fragment-row">
+              <select class="form-control" id="fishboneFragment"></select>
+              <button class="btn" onclick="FishboneLibrary.addFragment()">添加</button>
+            </div>
+          </div>
+          <div id="fishboneCategories" class="fishbone-category-list"></div>
+          <p class="form-hint">图块包含主因与细因，可自由增减分类。插入后在编辑器填写具体内容，也可交给 AI 按实际情况填充。示例原因均需验证。</p>
+        </div>
+        <div class="fishbone-library-result">
+          <div class="fishbone-preview-tools">
+            <span>成品预览 · 可滚动查看</span>
+            <div>
+              <button class="btn" onclick="FishboneLibrary.zoomPreview(-1)" title="缩小鱼骨预览">−</button>
+              <button class="btn" onclick="FishboneLibrary.zoomPreview(0)" title="适应预览区域">适应</button>
+              <button class="btn" onclick="FishboneLibrary.zoomPreview(2)" title="按可读字号预览">阅读</button>
+              <button class="btn" onclick="FishboneLibrary.zoomPreview(1)" title="放大鱼骨预览">＋</button>
+            </div>
+          </div>
+          <div class="fishbone-template-preview" id="fishboneTemplatePreview"></div>
+          <label for="fishboneSource">组装后的源码</label>
+          <textarea id="fishboneSource" class="form-control ai-code" readonly></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="FishboneLibrary.fillWithAi()">交给 AI 填充</button>
+        <button class="btn btn-primary" onclick="FishboneLibrary.insert()">插入编辑器</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 模态框 3：AI 流程图生成器与自愈重试环 -->
   <div class="modal-overlay" id="aiModal">
     <div class="modal modal-lg">
@@ -388,7 +450,7 @@ flowchart TD
         <div class="form-row">
           <div class="form-group" style="flex:1;">
             <label>偏好图表类型：</label>
-            <select class="form-control" id="aiType">
+            <select class="form-control" id="aiType" onchange="FishboneLibrary.syncAiType()">
               <option value="auto">自动推荐最优类型</option>
               <option value="flowchart TD">flowchart TD (上下流程图)</option>
               <option value="flowchart LR">flowchart LR (左右流程图)</option>
@@ -412,6 +474,13 @@ flowchart TD
           </div>
         </div>
 
+        <div class="form-group" id="aiFishboneTemplateRow" hidden>
+          <label for="aiFishboneTemplate">鱼骨图骨架</label>
+          <select class="form-control" id="aiFishboneTemplate" onchange="FishboneLibrary.aiTemplateChanged()">
+            <option value="">按需求自动组织分类</option>
+          </select>
+          <span class="form-hint">先选骨架，再描述实际问题。也可从“鱼骨模板”组装后带入。</span>
+        </div>
         <div id="aiStatus" class="ai-status"></div>
 
         <!-- 生成结果与预览左右分栏 -->
@@ -544,6 +613,7 @@ flowchart TD
   </div>
 
   <script src="fishbone.js"></script>
+  <script src="fishbone_library.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ md_parser 单元测试：测试 Markdown 解析、HTML 输出、Mermaid 块提�
 
 import unittest
 from md_parser import (
+    MarkdownParser,
     extract_mermaid_blocks,
     md_to_html,
     replace_mermaid_block,
@@ -35,6 +36,33 @@ class TestMarkdownParser(unittest.TestCase):
         self.assertIn('&lt;img src=x onerror=alert(1)&gt;', html)
         self.assertNotIn('href="javascript:', html)
         self.assertIn('href="#"', html)
+
+    def test_empty_list_items_advance_and_preserve_following_content(self):
+        for line in ('- ', '* \t', '  - \t', '\t* '):
+            with self.subTest(line=line):
+                parser = MarkdownParser()
+                parser.lines = [line]
+                self.assertIn('<li></li>', parser._parse_list())
+                # 检查推进后再调用完整解析，避免回归时测试自身无限挂起。
+                self.assertEqual(parser.pos, 1)
+                html = md_to_html(line + '\n- item\nparagraph')
+                self.assertIn('<li>item</li>', html)
+                self.assertIn('<p>paragraph</p>', html)
+
+    def test_control_char_obfuscated_url_schemes_are_blocked(self):
+        for url in ('java\tscript:window.__probe=1', 'JaVa\r\nScRiPt:1',
+                    '\x00vbscript:1', 'da\tta:text/html,x', 'file:///C:/private.txt'):
+            with self.subTest(url=url):
+                self.assertEqual(MarkdownParser._sanitize_url(url), '#')
+        html = md_to_html('[click](java\tscript:window.__probe=1)\n![image](da\tta:text/html,x)')
+        self.assertIn('<a href="#">click</a>', html)
+        self.assertIn('<img src="#" alt="image">', html)
+
+    def test_safe_absolute_and_relative_urls_are_preserved(self):
+        for url in ('https://example.com/doc?q=1', 'http://localhost:8765/',
+                    'mailto:user@example.com', '../guide.md', '#section'):
+            with self.subTest(url=url):
+                self.assertEqual(MarkdownParser._sanitize_url(url), url)
 
     def test_extract_mermaid_blocks(self):
         md = """# 文档

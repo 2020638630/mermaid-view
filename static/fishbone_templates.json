@@ -1,0 +1,1066 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "manufacturing-6m",
+      "name": "制造质量 · 6M",
+      "description": "以人机料法环测组织质量问题的候选原因，逐项补充证据。",
+      "title": "产品不良率升高（待验证）",
+      "categories": [
+        {
+          "name": "人员",
+          "causes": [
+            {
+              "label": "关键工序操作差异",
+              "children": [
+                {
+                  "label": "上岗训练覆盖不足",
+                  "children": []
+                },
+                {
+                  "label": "作业交接信息缺失",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "技能认证未更新",
+              "children": []
+            },
+            {
+              "label": "异常上报不及时",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "设备",
+          "causes": [
+            {
+              "label": "加工精度波动",
+              "children": [
+                {
+                  "label": "夹具磨损待检查",
+                  "children": []
+                },
+                {
+                  "label": "维护周期待核验",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "设备参数漂移",
+              "children": []
+            },
+            {
+              "label": "换型后首件未确认",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "材料",
+          "causes": [
+            {
+              "label": "来料批次差异",
+              "children": [
+                {
+                  "label": "供应商变更待追溯",
+                  "children": []
+                },
+                {
+                  "label": "入库检验抽样不足",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "物料标识不清",
+              "children": []
+            },
+            {
+              "label": "存储条件不符合要求",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "方法",
+          "causes": [
+            {
+              "label": "作业标准不一致",
+              "children": [
+                {
+                  "label": "工艺变更未同步",
+                  "children": []
+                },
+                {
+                  "label": "关键参数界限不清",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "防错措施覆盖不足",
+              "children": []
+            },
+            {
+              "label": "返工作业缺少规范",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "环境",
+          "causes": [
+            {
+              "label": "温湿度波动待核验",
+              "children": []
+            },
+            {
+              "label": "洁净度或异物风险",
+              "children": []
+            },
+            {
+              "label": "现场照明不足",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "测量",
+          "causes": [
+            {
+              "label": "测量结果存在偏差",
+              "children": [
+                {
+                  "label": "量具校准状态待确认",
+                  "children": []
+                },
+                {
+                  "label": "测量方法重复性不足",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "抽样频次不足",
+              "children": []
+            },
+            {
+              "label": "判定标准理解不一致",
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "system-incident",
+      "name": "系统故障 · 排查",
+      "description": "按系统工程维度拆解故障假设，并为下一步排查提供线索。",
+      "title": "线上服务不可用（待验证）",
+      "categories": [
+        {
+          "name": "变更",
+          "causes": [
+            {
+              "label": "发布引入兼容问题",
+              "children": [
+                {
+                  "label": "版本差异待比对",
+                  "children": []
+                },
+                {
+                  "label": "数据库迁移影响待验证",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "配置变更未审查",
+              "children": []
+            },
+            {
+              "label": "回滚路径未演练",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "资源",
+          "causes": [
+            {
+              "label": "服务资源不足",
+              "children": [
+                {
+                  "label": "CPU或内存压力待确认",
+                  "children": []
+                },
+                {
+                  "label": "磁盘容量待核验",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "连接池容量不足",
+              "children": []
+            },
+            {
+              "label": "实例分布不均",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "依赖",
+          "causes": [
+            {
+              "label": "下游调用异常",
+              "children": [
+                {
+                  "label": "超时重试放大压力",
+                  "children": []
+                },
+                {
+                  "label": "限流策略不匹配",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "网络链路波动",
+              "children": []
+            },
+            {
+              "label": "外部服务可用性下降",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "数据",
+          "causes": [
+            {
+              "label": "热点访问集中",
+              "children": []
+            },
+            {
+              "label": "慢查询或锁竞争",
+              "children": []
+            },
+            {
+              "label": "缓存一致性待验证",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "架构",
+          "causes": [
+            {
+              "label": "单点故障缺少隔离",
+              "children": []
+            },
+            {
+              "label": "降级熔断覆盖不足",
+              "children": []
+            },
+            {
+              "label": "容量预估偏差",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "可观测性",
+          "causes": [
+            {
+              "label": "关键告警存在盲区",
+              "children": []
+            },
+            {
+              "label": "链路追踪信息不全",
+              "children": []
+            },
+            {
+              "label": "故障时间线待补齐",
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delivery-delay",
+      "name": "交付延期 · 协作",
+      "description": "从需求到发布梳理交付阻塞，适合项目复盘和改进讨论。",
+      "title": "版本交付延期（待验证）",
+      "categories": [
+        {
+          "name": "需求",
+          "causes": [
+            {
+              "label": "范围持续变化",
+              "children": [
+                {
+                  "label": "验收标准未对齐",
+                  "children": []
+                },
+                {
+                  "label": "变更评审缺少约束",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "优先级冲突",
+              "children": []
+            },
+            {
+              "label": "需求澄清等待过长",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "计划",
+          "causes": [
+            {
+              "label": "工作量估计偏差",
+              "children": [
+                {
+                  "label": "依赖任务未纳入排期",
+                  "children": []
+                },
+                {
+                  "label": "缓冲时间不足",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "关键路径不清",
+              "children": []
+            },
+            {
+              "label": "里程碑反馈滞后",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "开发",
+          "causes": [
+            {
+              "label": "技术方案验证不足",
+              "children": []
+            },
+            {
+              "label": "接口联调反复",
+              "children": []
+            },
+            {
+              "label": "代码评审积压",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "测试",
+          "causes": [
+            {
+              "label": "回归周期超出预期",
+              "children": [
+                {
+                  "label": "自动化覆盖不足",
+                  "children": []
+                },
+                {
+                  "label": "缺陷修复反复",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "测试数据准备不足",
+              "children": []
+            },
+            {
+              "label": "验收环境不稳定",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "协作",
+          "causes": [
+            {
+              "label": "跨团队依赖等待",
+              "children": []
+            },
+            {
+              "label": "负责人边界不清",
+              "children": []
+            },
+            {
+              "label": "风险升级不及时",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "发布",
+          "causes": [
+            {
+              "label": "审批窗口未预留",
+              "children": []
+            },
+            {
+              "label": "发布清单不完整",
+              "children": []
+            },
+            {
+              "label": "回滚演练占用时间",
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service-experience",
+      "name": "服务体验 · 用户旅程",
+      "description": "围绕用户接触点梳理体验问题，区分观察事实与候选解释。",
+      "title": "服务满意度下降（待验证）",
+      "categories": [
+        {
+          "name": "触达",
+          "causes": [
+            {
+              "label": "入口难以发现",
+              "children": []
+            },
+            {
+              "label": "渠道信息不一致",
+              "children": []
+            },
+            {
+              "label": "服务承诺表述不清",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "响应",
+          "causes": [
+            {
+              "label": "首次响应等待过长",
+              "children": [
+                {
+                  "label": "高峰人力安排不足",
+                  "children": []
+                },
+                {
+                  "label": "分流规则待优化",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "重复转接",
+              "children": []
+            },
+            {
+              "label": "进度反馈不及时",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "解决",
+          "causes": [
+            {
+              "label": "问题解决率偏低",
+              "children": [
+                {
+                  "label": "知识库更新滞后",
+                  "children": []
+                },
+                {
+                  "label": "处理权限不足",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "同类问题处理不一致",
+              "children": []
+            },
+            {
+              "label": "升级路径不明确",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "流程",
+          "causes": [
+            {
+              "label": "用户重复提交信息",
+              "children": []
+            },
+            {
+              "label": "服务步骤过多",
+              "children": []
+            },
+            {
+              "label": "异常流程缺少兜底",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "人员",
+          "causes": [
+            {
+              "label": "专业知识覆盖不足",
+              "children": []
+            },
+            {
+              "label": "沟通解释不充分",
+              "children": []
+            },
+            {
+              "label": "交接记录不完整",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "反馈",
+          "causes": [
+            {
+              "label": "回访样本存在偏差",
+              "children": []
+            },
+            {
+              "label": "投诉分类不明确",
+              "children": []
+            },
+            {
+              "label": "改进结果缺少追踪",
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "blank-skeleton",
+      "name": "通用骨架 · 自由填充",
+      "description": "保留六个分析维度，用“待补充”占位组装自己的分析图。",
+      "title": "待填写核心问题",
+      "categories": [
+        {
+          "name": "人员",
+          "causes": [
+            {
+              "label": "待补充候选原因",
+              "children": [
+                {
+                  "label": "待补充证据或细因",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "工具与设备",
+          "causes": [
+            {
+              "label": "待补充候选原因",
+              "children": [
+                {
+                  "label": "待补充证据或细因",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "输入与材料",
+          "causes": [
+            {
+              "label": "待补充候选原因",
+              "children": [
+                {
+                  "label": "待补充证据或细因",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "方法与流程",
+          "causes": [
+            {
+              "label": "待补充候选原因",
+              "children": [
+                {
+                  "label": "待补充证据或细因",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "环境与约束",
+          "causes": [
+            {
+              "label": "待补充候选原因",
+              "children": [
+                {
+                  "label": "待补充证据或细因",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "测量与反馈",
+          "causes": [
+            {
+              "label": "待补充候选原因",
+              "children": [
+                {
+                  "label": "待补充证据或细因",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "blue-arc",
+      "name": "蓝色弧骨·图示预设",
+      "description": "蓝色粗弧形肋骨与蓝色鱼头鱼尾，六分类上下三列，可直接填充十八条原因。",
+      "style": "blue-arc",
+      "title": "待填写核心问题",
+      "categories": [
+        {
+          "name": "人员",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "设备",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "材料",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "方法",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "环境",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "测量",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "color-nodes",
+      "name": "彩色圆点·图示预设",
+      "description": "彩色斜骨、脊柱圆点节点与蓝色圆形问题卡，六分类上下三列。",
+      "style": "color-nodes",
+      "title": "待填写核心问题",
+      "categories": [
+        {
+          "name": "人员",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "设备",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "材料",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "方法",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "环境",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "测量",
+          "causes": [
+            {
+              "label": "请输入原因一",
+              "children": []
+            },
+            {
+              "label": "请输入原因二",
+              "children": []
+            },
+            {
+              "label": "请输入原因三",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fragments": [
+    {
+      "id": "people",
+      "name": "人员与协作",
+      "description": "操作、能力与责任分工",
+      "category": {
+        "name": "人员与协作",
+        "causes": [
+          {
+            "label": "能力覆盖不足",
+            "children": [
+              {
+                "label": "培训与认证待核验",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "职责边界不清",
+            "children": []
+          },
+          {
+            "label": "交接信息缺失",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "equipment",
+      "name": "设备与资源",
+      "description": "容量、维护与资源稳定性",
+      "category": {
+        "name": "设备与资源",
+        "causes": [
+          {
+            "label": "资源容量不足",
+            "children": [
+              {
+                "label": "峰值负载待测量",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "维护保养不足",
+            "children": []
+          },
+          {
+            "label": "参数配置漂移",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "process",
+      "name": "方法与流程",
+      "description": "标准、变更和异常处理",
+      "category": {
+        "name": "方法与流程",
+        "causes": [
+          {
+            "label": "操作标准不一致",
+            "children": [
+              {
+                "label": "变更未同步",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "关键环节缺少防错",
+            "children": []
+          },
+          {
+            "label": "异常处理路径不清",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "measurement",
+      "name": "测量与证据",
+      "description": "校准、抽样和问题观测",
+      "category": {
+        "name": "测量与证据",
+        "causes": [
+          {
+            "label": "观测覆盖不足",
+            "children": [
+              {
+                "label": "关键指标缺失",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "抽样存在偏差",
+            "children": []
+          },
+          {
+            "label": "判定标准不一致",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "dependencies",
+      "name": "外部依赖",
+      "description": "供应、接口与跨团队依赖",
+      "category": {
+        "name": "外部依赖",
+        "causes": [
+          {
+            "label": "交付依赖不稳定",
+            "children": [
+              {
+                "label": "责任与时限待确认",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "输入质量波动",
+            "children": []
+          },
+          {
+            "label": "替代方案缺失",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "environment",
+      "name": "环境与约束",
+      "description": "现场条件、运行环境和限制",
+      "category": {
+        "name": "环境与约束",
+        "causes": [
+          {
+            "label": "运行条件波动",
+            "children": []
+          },
+          {
+            "label": "环境配置不一致",
+            "children": []
+          },
+          {
+            "label": "权限或资源受限",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "validation",
+      "name": "验证与改进",
+      "description": "证据采集、假设验证与后续跟进",
+      "category": {
+        "name": "验证与改进",
+        "causes": [
+          {
+            "label": "候选原因待验证",
+            "children": [
+              {
+                "label": "待记录验证方法",
+                "children": []
+              },
+              {
+                "label": "待补充证据结果",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "改进措施待制定",
+            "children": []
+          },
+          {
+            "label": "效果复查待安排",
+            "children": []
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -58,6 +58,9 @@ def _load_locked(target: Path) -> dict[str, Any]:
         except (OSError, ValueError):
             data = {}
 
+        if not isinstance(data, dict):
+            return cfg
+
         for section in ('ai', 'file', 'server'):
             if isinstance(data.get(section), dict):
                 cfg[section].update({k: v for k, v in data[section].items() if v is not None})

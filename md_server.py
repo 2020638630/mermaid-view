@@ -15,7 +15,9 @@ Mermaid Markdown 实时预览与智能化全功能 HTTP 服务。
 """
 
 import argparse
+import ipaddress
 import json
+import math
 import mimetypes
 import os
 import sys
@@ -23,6 +25,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 # Windows 控制台输出 UTF-8 自愈与防乱码/防崩溃保护
@@ -37,6 +40,7 @@ if sys.platform == 'win32':
 
 import config as cfg_module
 from ai_provider import AIProvider, AIProviderError
+from fishbone_templates import get_template
 from file_service import FileService, FileServiceError
 from md_parser import extract_mermaid_blocks, md_to_html
 from mermaid_lint import fix_markdown, lint_markdown
@@ -55,6 +59,16 @@ FILE_SERVICE = FileService(_initial_roots)
 CLI_OPEN_FILE: str = ''
 
 
+def log_startup(message: str):
+    """Keep desktop failure reasons available for windowed executables."""
+    if getattr(sys, 'frozen', False):
+        try:
+            with (USER_DATA_DIR / 'startup.log').open('a', encoding='utf-8') as log:
+                log.write(message + '\n')
+        except OSError:
+            pass
+
+
 def get_ai_provider() -> AIProvider:
     cfg = cfg_module.load()
     return AIProvider(cfg.get('ai', {}))
@@ -62,6 +76,7 @@ def get_ai_provider() -> AIProvider:
 
 class MermaidHandler(BaseHTTPRequestHandler):
     """处理静态文件分发与 RESTful API 路由。"""
+    timeout = 5
 
     def log_message(self, format, *args):
         # 保持控制台日志清晰简短，捕获潜在编码异常
@@ -71,15 +86,49 @@ class MermaidHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    def _trusted_host(self, value: str) -> bool:
+        try:
+            parsed = urlparse('http://' + value)
+            if parsed.port != self.server.server_port or parsed.username or parsed.password:
+                return False
+            host = parsed.hostname
+            bound_host = self.server.server_address[0]
+            if host in {'localhost', '127.0.0.1', '::1', bound_host}:
+                return True
+            if bound_host in ('0.0.0.0', '::'):
+                ipaddress.ip_address(host)
+                return True
+        except (ValueError, TypeError):
+            pass
+        return False
+
     def _get_cors_origin(self) -> str | None:
-        """安全 CORS 控制：仅对 localhost / 127.0.0.1 本地回环来源反射 Origin，杜绝 * 通配符。"""
         origin = self.headers.get('Origin', '')
-        if not origin:
-            return None
-        parsed = urlparse(origin)
-        if parsed.hostname in ('localhost', '127.0.0.1'):
-            return origin
+        try:
+            parsed = urlparse(origin)
+            if (parsed.scheme == 'http' and not parsed.path and not parsed.query
+                    and not parsed.fragment and self._trusted_host(parsed.netloc)
+                    and parsed.netloc.lower() == self.headers.get('Host', '').lower()):
+                return origin
+        except ValueError:
+            pass
         return None
+
+    def _validate_browser_request(self) -> bool:
+        # CORS 响应头本身不会阻止跨站写入；执行任何 API 前先拒绝外站来源和 DNS 重绑定。
+        if (not self._trusted_host(self.headers.get('Host', ''))
+                or (self.headers.get('Origin') is not None and not self._get_cors_origin())):
+            # Drain a bounded body so closing the connection does not reset the
+            # socket before the browser can receive the rejection on Windows.
+            try:
+                length = int(self.headers.get('Content-Length', 0))
+                if 0 < length <= 4 * 1024 * 1024:
+                    self.rfile.read(length)
+            except (ValueError, OSError):
+                pass
+            self._send_json({'error': '不允许来自其他站点的请求'}, status=403)
+            return False
+        return True
 
     def _send_json(self, data: dict, status: int = 200):
         resp = json.dumps(data, ensure_ascii=False).encode('utf-8')
@@ -98,9 +147,13 @@ class MermaidHandler(BaseHTTPRequestHandler):
 
     def _read_json_body(self) -> dict:
         content_length = int(self.headers.get('Content-Length', 0))
+        if content_length < 0 or content_length > 4 * 1024 * 1024:
+            raise ValueError('请求体大小必须在 0 至 4 MB 之间')
         if content_length == 0:
             return {}
         raw_bytes = self.rfile.read(content_length)
+        if self.headers.get_content_type() != 'application/json':
+            raise ValueError('请求必须使用 application/json')
         try:
             raw = raw_bytes.decode('utf-8')
         except UnicodeDecodeError:
@@ -109,12 +162,24 @@ class MermaidHandler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 raw = raw_bytes.decode('utf-8', errors='replace')
         try:
-            return json.loads(raw)
+            body = json.loads(raw)
         except Exception as e:
             raise ValueError(f'无效的 JSON 请求体: {e}')
+        if not isinstance(body, dict):
+            raise ValueError('JSON 请求体必须是对象')
+        for key in ('markdown', 'path', 'content', 'action', 'instruction',
+                    'diagram_type', 'current_code', 'error_context', 'fishbone_template_id'):
+            if key in body and not isinstance(body[key], str):
+                raise ValueError(f'{key} 必须是字符串')
+        for key in ('force', 'fix'):
+            if key in body and not isinstance(body[key], bool):
+                raise ValueError(f'{key} 必须是布尔值')
+        return body
 
     def do_OPTIONS(self):
         """支持 CORS 预检请求（收紧为本地来源）。"""
+        if not self._validate_browser_request():
+            return
         self.send_response(200)
         cors_origin = self._get_cors_origin()
         if cors_origin:
@@ -129,6 +194,8 @@ class MermaidHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
+        if not self._validate_browser_request():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
@@ -219,6 +286,8 @@ class MermaidHandler(BaseHTTPRequestHandler):
         self.send_error(404, 'Not Found')
 
     def do_POST(self):
+        if not self._validate_browser_request():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -234,7 +303,7 @@ class MermaidHandler(BaseHTTPRequestHandler):
             try:
                 html = md_to_html(md_text)
                 blocks = extract_mermaid_blocks(md_text)
-                self._send_json({'html': html, 'mermaid_count': len(blocks)})
+                self._send_json({'html': html, 'mermaid_count': len(blocks), 'blocks': blocks})
             except Exception as e:
                 self._send_json({'error': f'Markdown 解析错误: {e}'}, status=500)
             return
@@ -249,7 +318,7 @@ class MermaidHandler(BaseHTTPRequestHandler):
                 res = FILE_SERVICE.write_file(target_path, content, base_mtime, force=force)
                 if res.get('ok'):
                     cfg_module.record_recent(res['path'])
-                self._send_json(res)
+                self._send_json(res, status=409 if res.get('conflict') else 200)
             except FileServiceError as e:
                 self._send_json({'error': str(e)}, status=e.code)
             return
@@ -278,6 +347,13 @@ class MermaidHandler(BaseHTTPRequestHandler):
             diagram_type = body.get('diagram_type', 'auto')
             current_code = body.get('current_code', '')
             error_context = body.get('error_context', '')
+            fishbone_template_id = body.get('fishbone_template_id', '')
+            if fishbone_template_id:
+                try:
+                    get_template(fishbone_template_id)
+                except ValueError as e:
+                    self._send_json({'error': str(e)}, status=400)
+                    return
 
             provider = get_ai_provider()
             try:
@@ -287,6 +363,7 @@ class MermaidHandler(BaseHTTPRequestHandler):
                     diagram_type=diagram_type,
                     current_code=current_code,
                     error_context=error_context,
+                    fishbone_template_id=fishbone_template_id,
                 )
                 self._send_json(res)
             except AIProviderError as e:
@@ -309,6 +386,11 @@ class MermaidHandler(BaseHTTPRequestHandler):
 
         # 更新配置
         if path == '/api/config':
+            try:
+                self._validate_config_update(body)
+            except ValueError as e:
+                self._send_json({'error': str(e)}, status=400)
+                return
             def _update_cfg(c: dict[str, Any]):
                 if 'ai' in body and isinstance(body['ai'], dict):
                     ai_data = body['ai']
@@ -322,9 +404,14 @@ class MermaidHandler(BaseHTTPRequestHandler):
                 if 'file' in body and isinstance(body['file'], dict):
                     if 'allowed_roots' in body['file']:
                         c['file']['allowed_roots'] = body['file']['allowed_roots']
-                        FILE_SERVICE.set_allowed_roots(c['file']['allowed_roots'] or [str(ROOT)])
 
-            cfg_module.update_config(_update_cfg)
+            try:
+                updated = cfg_module.update_config(_update_cfg)
+            except OSError:
+                self._send_json({'error': '配置写入失败，请检查目录写入权限'}, status=500)
+                return
+            if 'file' in body:
+                FILE_SERVICE.set_allowed_roots(updated['file']['allowed_roots'] or [str(USER_DATA_DIR)])
             self._send_json({'ok': True, 'message': '配置已保存'})
             return
 
@@ -337,6 +424,29 @@ class MermaidHandler(BaseHTTPRequestHandler):
             return
 
         self.send_error(404, 'Not Found')
+
+    @staticmethod
+    def _validate_config_update(body: dict):
+        for section in ('ai', 'file'):
+            if section in body and not isinstance(body[section], dict):
+                raise ValueError(f'{section} 必须是对象')
+        ai = body.get('ai', {})
+        for key in ('base_url', 'model', 'api_key', 'proxy'):
+            if key in ai and not isinstance(ai[key], str):
+                raise ValueError(f'ai.{key} 必须是字符串')
+        if ai.get('base_url'):
+            url = urlparse(ai['base_url'])
+            if url.scheme not in ('http', 'https') or not url.hostname:
+                raise ValueError('AI 服务地址必须是 HTTP 或 HTTPS 地址')
+        for key, low, high in (('temperature', 0, 2), ('timeout_s', 1, 300)):
+            if key in ai:
+                value = ai[key]
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(value) or not low <= value <= high):
+                    raise ValueError(f'ai.{key} 必须在 {low} 至 {high} 之间')
+        roots = body.get('file', {}).get('allowed_roots', [])
+        if not isinstance(roots, list) or any(not isinstance(r, str) for r in roots):
+            raise ValueError('allowed_roots 必须是路径字符串数组')
 
     def _serve_static(self, filepath_or_name: Path | str, mime: str):
         filepath = filepath_or_name if isinstance(filepath_or_name, Path) else STATIC / filepath_or_name
@@ -383,6 +493,16 @@ def create_server_with_fallback(host: str, initial_port: int, max_attempts: int 
             else:
                 raise OSError(f'在 {host}:{initial_port}~{current_port} 范围内均未找到可用端口: {e}')
     raise OSError('未找到可用端口')
+
+
+def serve_browser_http(server):
+    """Reuse an HTTP loop that was started before desktop initialization failed."""
+    thread = getattr(server, '_desktop_server_thread', None)
+    if thread is not None and thread.is_alive():
+        while thread.is_alive():
+            thread.join(timeout=0.25)
+    else:
+        server.serve_forever()
 
 
 def main():
@@ -433,7 +553,9 @@ def main():
     # 模式调度与原生双窗口协同 (优先尝试原生桌面端，环境不支持或指定 --browser 时自动降级)
     if not args.browser and not args.no_browser:
         try:
-            from app_desktop import launch_desktop_app
+            from app_desktop import launch_desktop_app, can_use_desktop_mode
+            desktop_available, desktop_reason = can_use_desktop_mode()
+            log_startup(f'Desktop available: {desktop_available}; {desktop_reason}')
             launched = launch_desktop_app(
                 server=server,
                 base_url=target_url,
@@ -442,6 +564,7 @@ def main():
             if launched:
                 return
         except Exception as e:
+            log_startup(f'Desktop startup failed: {type(e).__name__}: {e}')
             print(f'  [桌面引擎启动异常] {e}，自动降级为浏览器服务模式')
 
     # 降级或指定浏览器服务模式：异步自动打开浏览器（除非显式指定 --no-browser）
@@ -457,9 +580,13 @@ def main():
         timer.start()
 
     try:
-        server.serve_forever()
+        serve_browser_http(server)
     except KeyboardInterrupt:
         print('\n  服务已安全退出。')
+    finally:
+        thread = getattr(server, '_desktop_server_thread', None)
+        if thread is not None and thread.is_alive():
+            server.shutdown()
         server.server_close()
 
 

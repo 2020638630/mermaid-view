@@ -17,9 +17,14 @@ If fso.FileExists(exePath) Then
     cmd = """" & exePath & """" & args
     ws.Run cmd, 0, False
 ElseIf fso.FileExists(pyPath) Then
-    ' 优先采用 pythonw 避免控制台分配与 I/O 阻塞；若环境未注册 pythonw 则回退 python
+    ' 优先采用 pythonw 避免控制台分配与 I/O 阻塞；优先项目 .venv，未注册则回退 PATH 上的 python
     On Error Resume Next
-    cmd = "pythonw """ & pyPath & """" & args
+    venvPythonw = fso.BuildPath(currentDir, ".venv\Scripts\pythonw.exe")
+    If fso.FileExists(venvPythonw) Then
+        cmd = """" & venvPythonw & """ """ & pyPath & """" & args
+    Else
+        cmd = "pythonw """ & pyPath & """" & args
+    End If
     ret = ws.Run(cmd, 0, False)
     If Err.Number <> 0 Then
         Err.Clear
